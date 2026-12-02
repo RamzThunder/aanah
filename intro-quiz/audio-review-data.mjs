@@ -1,8 +1,9 @@
 // 2026-11-25: 일반 전주 시작부터 0.5초의 실제 음량 검사. 추천값은 청취 후 반영한다.
 // 2026-11-26: 새로 추가한 song-237~240을 같은 기준으로 추가 검사했다(song-240은 통과).
+// 2026-12-02: 신청곡 song-241(터닝메카드 높이 날아)을 같은 기준으로 추가 검사했다.
 export const AUDIO_REVIEW = {
   "date": "2026-11-25",
-  "total": 211,
+  "total": 212,
   "results": [
     {
       "id": "song-1",
@@ -943,6 +944,18 @@ export const AUDIO_REVIEW = {
       "audible_ms": 0,
       "status": "silent",
       "suggested_start": 1.52
+    },
+    {
+      "id": "song-241",
+      "title": "높이 날아 (Fly High)",
+      "artist": "김창선",
+      "introVideo": "4ZDoI2mGB9E",
+      "introStart": 0,
+      "peak_db": -31.6,
+      "rms_db": -47.9,
+      "audible_ms": 120,
+      "status": "quiet",
+      "suggested_start": 0.38
     }
   ]
 };

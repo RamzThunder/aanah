@@ -212,6 +212,7 @@ const rows = [
   [238, 2020, "문어의 꿈", "안예은", "bSvvb3KyPH8", "", "밴드·인디"],
   [239, 2025, "愛♡スクリ～ム！ (아이 스크림)", "AiScReam", "8Yy7Jzle338", "", "J-pop", "러브라이브!"],
   [240, 1999, "검정고무신", "김국환", "CLkzE8Q5xXI", "", "어린이 애니 OST", "검정고무신"],
+  [241, 2015, "높이 날아 (Fly High)", "김창선", "4ZDoI2mGB9E", "", "어린이 애니 OST", "터닝메카드"],
 ];
 const defaultRows = rows.map(([number,year,title,artist,answerVideo,introVideo,genre = 'K-pop',work])=>({
   id:`song-${number}`,year,title,artist,genre,introVideo:introVideo||answerVideo,
