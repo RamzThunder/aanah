@@ -27,10 +27,23 @@ const song=()=>playlist[index];
 function status(text){$('#status').textContent=text;}
 function send(){const data={type:'state',room,theme:document.documentElement.dataset.theme,state:publicState({phase,index,stage,duration,total:playlist.length,song:song()})};channel?.postMessage(data);if(tv&&!tv.closed)tv.postMessage(data,location.origin);}
 window.addEventListener('themechange', send);
-function receive(data){if(data?.room!==room)return;if(data.type==='hello'){lastSeen=Date.now();send();}if(data.type==='heartbeat')lastSeen=Date.now();if(data.type==='video-error')status(`정답 영상: ${playerError(data.code)} TV 창의 ‘유튜브에서 열기’를 사용할 수 있어요.`);}
+function receive(data){if(data?.room!==room)return;if(data.type==='lyrics-state'){tvLyrics={on:!!data.on,ready:!!data.ready,offset:Number(data.offset)||0,status:String(data.status||'')};renderLyricsControl();return;}if(data.type==='hello'){lastSeen=Date.now();send();}if(data.type==='heartbeat')lastSeen=Date.now();if(data.type==='video-error')status(`정답 영상: ${playerError(data.code)} TV 창의 ‘유튜브에서 열기’를 사용할 수 있어요.`);}
 channel?.addEventListener('message',e=>receive(e.data));
 window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===tv)receive(e.data);});
-setInterval(()=>{$('#connection').textContent=lastSeen&&Date.now()-lastSeen<6000?'TV 화면 연결됨':'TV 화면 연결 전 / 연결 끊김';},1500);
+const tvConnected=()=>!!lastSeen&&Date.now()-lastSeen<6000;
+setInterval(()=>{$('#connection').textContent=tvConnected()?'TV 화면 연결됨':'TV 화면 연결 전 / 연결 끊김';renderLyricsControl();},1500);
+// TV 가사 조작. 버튼을 누르면 TV 창에 명령을 보내고, TV가 알려 주는 가사 상태로 버튼을 그린다.
+let tvLyrics={on:false,ready:false,offset:0,status:''};
+function lyricsCommand(action,extra={}){const data={type:'lyrics-cmd',room,id:crypto.randomUUID(),action,...extra};channel?.postMessage(data);if(tv&&!tv.closed)tv.postMessage(data,location.origin);}
+function renderLyricsControl(){
+ const connected=tvConnected(),sync=connected&&tvLyrics.on&&tvLyrics.ready&&phase==='answer',v=tvLyrics.offset;
+ $('#tvLyricsToggle').disabled=!connected;$('#tvLyricsToggle').textContent=tvLyrics.on?'가사 켬':'가사 끔';$('#tvLyricsToggle').setAttribute('aria-pressed',String(tvLyrics.on));
+ for(const id of ['#tvLyricsEarlier','#tvLyricsLater','#tvLyricsStart'])$(id).disabled=!sync;
+ $('#tvLyricsOffset').textContent=`싱크 ${v>0?'+':''}${v.toFixed(1)}초`;
+ $('#tvLyricsInfo').textContent=!connected?'TV 화면 연결 전':!tvLyrics.on?'꺼져 있어요':phase!=='answer'?'정답 공개 때 가사가 나와요':tvLyrics.status||(tvLyrics.ready?'가사 표시 중':'가사를 준비하고 있어요');
+}
+$('#tvLyricsToggle').onclick=()=>lyricsCommand('set',{on:!tvLyrics.on});
+$('#tvLyricsEarlier').onclick=()=>lyricsCommand('earlier');$('#tvLyricsLater').onclick=()=>lyricsCommand('later');$('#tvLyricsStart').onclick=()=>lyricsCommand('start');
 $('#openTV').onclick=()=>{tv=window.open(`tv.html?room=${room}`,`intro-tv-${room}`,'popup,width=1280,height=800');if(!tv)status('팝업이 차단됐어요. 이 사이트의 팝업을 허용하고 다시 열어 주세요.');};
 const excludedArtists = new Set();
 const mode = () => $('#questionMode').value;
@@ -130,6 +143,7 @@ function render(){const s=song(),has=!!s&&phase!=='done';
  document.querySelectorAll('[data-stage]').forEach(b=>{b.disabled=!has||phase==='answer'||!!active;b.classList.toggle('selected',+b.dataset.stage===stage);});
  $('#reveal').disabled=!has||phase==='answer';$('#next').disabled=!has;$('#editCurrent').disabled=!has;
  $('#next').textContent=index===playlist.length-1?'게임 마치기':'다음 문제';
+ renderLyricsControl();
  $('#queue').innerHTML=playlist.length?playlist.map((s,i)=>`<li class="${i===index?'current':''}">${i<index?'✓ ':''}${esc(s.title)}</li>`).join(''):'<li>새 플레이리스트를 기다리고 있어요.</li>';
  send();
 }

@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#11142a"><title>전주 듣고 노래 맞히기 · 아나!</title>
+<meta name="theme-color" content="#11142a"><meta name="aanah:version" content="1.1.0"><title>전주 듣고 노래 맞히기 · 아나!</title>
 <link rel="icon" href="../favicon.ico"><link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -37,6 +37,7 @@
 <div class="levels"><button data-stage="1" disabled><span>1단계 · 난이도 상</span><strong>0.5<small>초</small></strong><span>전주 듣기</span></button><button data-stage="2" disabled><span>2단계 · 난이도 중</span><strong>1<small>초</small></strong><span>한 번 더 듣기</span></button><button data-stage="3" disabled><span>3단계 · 난이도 하</span><strong id="easyLabel">3<small>초</small></strong><span>조금 더 듣기</span></button></div>
 <div class="toolbar"><label>3단계 길이 <select id="easy"><option value="3">3초</option><option value="5">5초</option><option value="10">10초</option><option value="15">15초</option></select></label><button id="stop">■ 재생 중지</button></div>
 <div class="actions"><button id="reveal" class="accent" disabled>정답 공개</button><button id="next" disabled>다음 문제</button></div>
+<div class="lyrics-control" role="group" aria-labelledby="lyricsControlTitle"><div class="lyrics-control-head"><b id="lyricsControlTitle">TV 가사</b><span id="tvLyricsInfo" role="status">TV 화면 연결 전</span></div><div class="lyrics-control-buttons"><button id="tvLyricsToggle" aria-pressed="false" disabled>가사 끔</button><button id="tvLyricsEarlier" title="가사가 늦게 나올 때" disabled>◀ 가사 빠르게</button><output id="tvLyricsOffset">싱크 0.0초</output><button id="tvLyricsLater" title="가사가 먼저 나올 때" disabled>가사 느리게 ▶</button><button id="tvLyricsStart" class="lyrics-start" title="가수가 첫 소절을 부르기 시작하는 순간 누르세요" disabled>지금 가사 시작</button></div></div>
 <p id="status" class="status" role="status" aria-live="polite">아래 문제은행에서 전주 시작 지점과 정답 영상을 준비하세요.</p>
 </section>
 <aside class="panel monitor"><div class="section-title"><h2>교사만 보는 정답</h2><span class="pill">비공개</span></div><h3 id="answerTitle">아직 선택된 곡이 없어요</h3><p id="answerArtist" class="muted">문제를 시작하면 정답이 여기에 표시됩니다.</p>
@@ -48,7 +49,7 @@
 <section class="panel bank"><div class="section-title"><div><p class="eyebrow">YOUR QUESTION BANK</p><h2>우리 반 문제은행 <span id="bankCount"></span></h2></div><div class="bank-actions"><button id="add">+ 곡 추가</button><button id="export">내보내기</button><label class="button" for="import">가져오기</label><input id="import" type="file" accept="application/json,.json" hidden></div></div>
 <div class="bank-filter"><label class="search-label">곡 검색<input id="search" type="search" placeholder="곡 제목·가수·작품명 검색"></label><label>연도<select id="bankYear"><option value="">모든 연도</option></select></label></div><div class="table-scroll"><table><thead id="bankHead"><tr><th aria-sort="none"><button type="button" class="sort" data-sort="year">연도</button></th><th aria-sort="none"><button type="button" class="sort" data-sort="title">노래 / 가수</button></th><th aria-sort="none"><button type="button" class="sort" data-sort="genre">장르</button></th><th aria-sort="none"><button type="button" class="sort" data-sort="start">전주 시작</button></th><th aria-sort="none"><button type="button" class="sort" data-sort="checked">준비 상태</button></th><th>영상 설정</th></tr></thead><tbody id="songs"></tbody></table></div>
 </section>
-<footer>아나! · 전주 듣고 노래 맞히기 <a href="help.html">사용 안내 및 곡 출처</a></footer>
+<footer>아나! · 전주 듣고 노래 맞히기 v1.1.0 <a href="help.html">사용 안내 및 곡 출처</a></footer>
 <a class="request-fab" href="/request?kind=song" target="_blank" rel="noopener"><span aria-hidden="true">🎵</span> 곡 신청하기</a>
 </main>
 <dialog id="editor"><form id="editForm"><div class="section-title"><h2>곡 준비하기</h2><button type="button" id="closeEditor" aria-label="닫기">✕</button></div><div class="row"><label>노래 제목<input name="title" required maxlength="150"></label><label>가수<input name="artist" required maxlength="150"></label></div><div class="row"><label>발매 연도<input name="year" type="number" min="1900" max="2100" required></label><label>장르<input name="genre" list="genres" required maxlength="150"><datalist id="genres"><option>K-pop</option><option>발라드</option><option>힙합</option><option>영화 수록곡</option><option>어린이 애니 OST</option><option>밴드·인디</option><option>OST</option><option>야구</option><option>응원가</option><option>트로트</option></datalist></label></div>

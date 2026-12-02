@@ -3,7 +3,7 @@ import {createPlayer} from './player.mjs';
 import {fetchLyrics,lineIndexAt,wordProgress} from './lyrics.mjs';
 const $=s=>document.querySelector(s),room=new URLSearchParams(location.search).get('room');
 const channel=room&&typeof BroadcastChannel!=='undefined'?new BroadcastChannel(`intro-quiz-${room}`):null;
-let currentKey='',player,loadVersion=0,lastContact=Date.now(),currentSong=null;
+let lastCommand='',currentKey='',player,loadVersion=0,lastContact=Date.now(),currentSong=null;
 function send(type,extra={}){const data={type,room,...extra};channel?.postMessage(data);window.opener?.postMessage(data,location.origin);}
 function destroy(){loadVersion++;stopLyrics();currentSong=null;player?.destroy();player=null;$('#answerPlayer')?.remove();const el=document.createElement('div');el.id='answerPlayer';$('#videoStage').prepend(el);}
 async function showVideo(song) {
@@ -32,7 +32,7 @@ async function showVideo(song) {
   if (version === loadVersion) fallback.hidden = false;
  }
 }
-function receive(data){if(data?.room!==room)return;if(data.type==='closed'){destroy();currentKey='';$('#tvFooter').textContent='교사용 창이 닫혔어요. 교사용 페이지에서 TV 화면을 다시 열어 주세요.';return;}if(data.type!=='state')return;lastContact=Date.now();applyTheme(data.theme);const s=data.state;const key=JSON.stringify(s);if(key===currentKey)return;currentKey=key;render(s);}
+function receive(data){if(data?.room!==room)return;if(data.type==='lyrics-cmd'){runLyricsCommand(data);return;}if(data.type==='closed'){destroy();currentKey='';$('#tvFooter').textContent='교사용 창이 닫혔어요. 교사용 페이지에서 TV 화면을 다시 열어 주세요.';return;}if(data.type!=='state')return;lastContact=Date.now();applyTheme(data.theme);reportLyrics();const s=data.state;const key=JSON.stringify(s);if(key===currentKey)return;currentKey=key;render(s);}
 function render(s){
  const answer=s.phase==='answer'&&s.song,done=s.phase==='done',idle=s.phase==='idle';
  $('#screen').classList.toggle('answer',!!answer);$('#screen').classList.toggle('playing',s.phase==='listening');
@@ -59,7 +59,11 @@ const LYRICS_KEY='intro-quiz-tv-lyrics',OFFSETS_KEY='intro-quiz-tv-lyrics-offset
 let lyricsOn=false,lyrics=null,lyricsVersion=0,frame=0,shownLine=null;
 try{lyricsOn=localStorage.getItem(LYRICS_KEY)==='1';}catch{}
 function savedOffsets(){try{return JSON.parse(localStorage.getItem(OFFSETS_KEY))||{};}catch{return {};}}
-function lyricsStatus(text){$('#lyricsStatus').textContent=text;}
+function lyricsStatus(text){$('#lyricsStatus').textContent=text;reportLyrics();}
+// 교사용 화면에도 가사 상태를 알려서 거기서 켜고 끄고 싱크를 맞출 수 있게 한다.
+function reportLyrics(){if(room)send('lyrics-state',{on:lyricsOn,ready:!!lyrics,offset:lyrics?.offset??0,status:$('#lyricsStatus').textContent});}
+// 같은 명령이 BroadcastChannel과 postMessage 두 길로 오므로 id로 한 번만 처리한다.
+function runLyricsCommand(data){if(!data.id||data.id===lastCommand)return;lastCommand=data.id;if(data.action==='set')setLyrics(!!data.on);else if(data.action==='earlier')adjustLyrics(-OFFSET_STEP);else if(data.action==='later')adjustLyrics(OFFSET_STEP);else if(data.action==='start')syncStart();}
 function stopLyrics(){lyricsVersion++;cancelAnimationFrame(frame);lyrics=null;shownLine=null;$('#lyrics').hidden=true;$('#lyricsBar').hidden=true;$('#lyricsSync').hidden=true;lyricsStatus('');}
 async function loadLyrics(song){
  stopLyrics();
@@ -74,7 +78,7 @@ async function loadLyrics(song){
  }catch{if(version===lyricsVersion)lyricsStatus('가사를 불러오지 못했어요.');}
  finally{clearTimeout(timer);}
 }
-function showOffset(){const value=lyrics.offset;$('#lyricsOffset').textContent=`싱크 ${value>0?'+':''}${value.toFixed(1)}초`;}
+function showOffset(){const value=lyrics.offset;$('#lyricsOffset').textContent=`싱크 ${value>0?'+':''}${value.toFixed(1)}초`;reportLyrics();}
 function setOffset(value){
  if(!lyrics)return;lyrics.offset=Math.round(value*10)/10;
  const offsets=savedOffsets();if(lyrics.offset)offsets[lyrics.video]=lyrics.offset;else delete offsets[lyrics.video];
@@ -105,6 +109,7 @@ function setLyrics(on){
  $('#lyricsToggle').textContent=on?'가사 켬':'가사 끔';$('#lyricsToggle').setAttribute('aria-pressed',String(on));
  $('#screen').classList.toggle('lyrics-on',on);
  if(on&&currentSong&&player)loadLyrics(currentSong);else if(!on)stopLyrics();
+ reportLyrics();
 }
 setLyrics(lyricsOn);
 $('#lyricsToggle').onclick=()=>setLyrics(!lyricsOn);
