@@ -83,7 +83,8 @@ function setOffset(value){
 }
 function adjustLyrics(step){if(lyrics)setOffset(lyrics.offset+step);}
 // 가수가 화면 첫 줄을 부르기 시작한 순간에 누르면 그 줄이 지금 시작하도록 맞춘다.
-function syncHere(){const time=player?.getCurrentTime?.();if(lyrics&&shownLine&&Number.isFinite(time))setOffset(time-shownLine.start);}
+// 가수가 첫 소절을 부르기 시작하는 순간 누르면 첫 줄을 그 순간에 맞춘다(정답 영상은 처음부터 재생된다).
+function syncStart(){const time=player?.getCurrentTime?.(),first=lyrics?.lines[0];if(first&&Number.isFinite(time))setOffset(time-first.start);}
 function drawLine(line){
  const now=$('#lyricNow');now.replaceChildren();
  for(const word of line?.words||[]){const span=document.createElement('span');span.className='w';span.dataset.t=word.text;span.textContent=word.text;now.append(span);}
@@ -107,7 +108,7 @@ function setLyrics(on){
 }
 setLyrics(lyricsOn);
 $('#lyricsToggle').onclick=()=>setLyrics(!lyricsOn);
-$('#lyricsEarlier').onclick=()=>adjustLyrics(-OFFSET_STEP);$('#lyricsHere').onclick=syncHere;$('#lyricsLater').onclick=()=>adjustLyrics(OFFSET_STEP);
-document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='+'||e.key==='=')setVideoSize(videoSize+SIZE_STEP);else if(e.key==='-'||e.key==='_')setVideoSize(videoSize-SIZE_STEP);else if(e.key==='l'||e.key==='L'||e.key==='ㅣ')setLyrics(!lyricsOn);else if(e.key==='[')adjustLyrics(-OFFSET_STEP);else if(e.key===']')adjustLyrics(OFFSET_STEP);else if(e.key==='s'||e.key==='S'||e.key==='ㄴ')syncHere();});
+$('#lyricsEarlier').onclick=()=>adjustLyrics(-OFFSET_STEP);$('#lyricsHere').onclick=syncStart;$('#lyricsLater').onclick=()=>adjustLyrics(OFFSET_STEP);
+document.addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='+'||e.key==='=')setVideoSize(videoSize+SIZE_STEP);else if(e.key==='-'||e.key==='_')setVideoSize(videoSize-SIZE_STEP);else if(e.key==='l'||e.key==='L'||e.key==='ㅣ')setLyrics(!lyricsOn);else if(e.key==='[')adjustLyrics(-OFFSET_STEP);else if(e.key===']')adjustLyrics(OFFSET_STEP);else if(e.key==='s'||e.key==='S'||e.key==='ㄴ')syncStart();});
 document.addEventListener('fullscreenchange',()=>{$('#fullscreen').textContent=document.fullscreenElement?'전체 화면 해제':'전체 화면';});
 if(room){send('hello');setInterval(()=>{send('heartbeat');send('hello');if(Date.now()-lastContact>8000){if(player)destroy();currentKey='';$('#tvFooter').textContent='교사용 화면과 연결을 기다리고 있어요.';}},2000);}else{$('#tvSub').textContent='교사용 페이지의 ‘TV 화면 열기’ 버튼으로 시작해 주세요.';}
