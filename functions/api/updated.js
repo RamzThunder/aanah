@@ -5,7 +5,8 @@
 // 한 레포에 도구가 여러 개 있는 경우(forClass)가 있어서, 도구마다 자기 파일이 마지막으로 바뀐 날짜를 쓴다.
 // 레포의 커밋 Atom 피드(github.com/.../commits/<브랜치>/<파일>.atom)를 읽기 때문에 GitHub API 횟수 제한에 걸리지 않는다.
 // 새 웹 도구를 추가하면 TOOLS에 index.html의 id와 같은 이름으로 한 줄 추가하면 된다.
-// paths를 비워 두면 레포 전체의 마지막 커밋 날짜를 쓴다.
+// paths를 비워 두면 레포 전체, 폴더 이름을 적으면 그 폴더 안의 마지막 커밋 날짜를 쓴다.
+// paths가 폴더면 버전을 찾을 HTML 파일을 page에 적는다.
 //
 // 버전: 도구 HTML <head>의 <meta name="aanah:version" content="X.Y.Z">를 읽는다(모든 레포 공통 규칙).
 //       page에 적은 파일, 없으면 paths의 첫 파일, 그것도 없으면 index.html에서 찾는다.
@@ -13,13 +14,13 @@
 
 const OWNER = 'RamzThunder';
 const TOOLS = {
+  'intro-quiz': { repo: 'aanah', paths: ['intro-quiz'], page: 'intro-quiz/index.html' }, // 폴더 전체(문제은행 추가 포함)
   forclass: { repo: 'forClass', paths: ['index.html', 'shared-roster.js', 'roster-manager.js', 'google-drive-sync.js'] },
   omr: { repo: 'forClass', paths: ['omr-grader.html'], legacy: /id="appVersionText">v(\d+(?:\.\d+)+)</ },
   writing: { repo: 'forClass', paths: ['argument-writing-grader.html'] },
   speaking: { repo: 'forClass', paths: ['logical-speaking-grader.html'], legacy: /id="appVersion">v(\d+(?:\.\d+)+)</ },
   roulette: { repo: 'forClass', paths: ['논리적인 말하기 수행평가 돌려돌려돌림판.html'] },
   seatgroups: { repo: 'aanah', paths: ['tools/seat-groups.html'] },
-  escape: { repo: 'gugeo', paths: [], page: 'index.html' },
   jjirashy: { repo: 'aanah', paths: ['jjirashy/jjirasi_sticker_maker.html'], legacy: /class="ver">v(\d+(?:\.\d+)+)</ },
 };
 const BRANCH = 'main';
