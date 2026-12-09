@@ -40,6 +40,8 @@
     .tip{font-size:12px;color:#8a6a2d;background:#fff8e6;border:1px solid #f4e2b6;padding:11px 13px;border-radius:10px;margin-top:14px;line-height:1.7}.tip code{background:#fff;border:1px solid #f0dfb3;padding:2px 6px;border-radius:5px;font-size:11px;word-break:break-all;user-select:all}
     .modal-actions{display:flex;gap:8px;margin-top:20px;flex-wrap:wrap}
     .alt-dl{margin-top:8px;font-size:12px;color:#8ea0b8;text-align:right}.alt-dl a{color:#557494;text-decoration:underline;font-weight:700}
+    /* 연수용 임시 버튼(OMR 체험): 연수가 끝나면 이 줄과 아래 hero의 demo-cta 블록을 지운다. */
+    .demo-cta{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:18px}.demo-cta a{display:inline-flex;align-items:center;gap:8px;border-radius:14px;padding:14px 22px;font-size:16px;font-weight:900;background:#245a9f;border:1px solid #245a9f;color:#fff;text-decoration:none;box-shadow:0 12px 28px rgba(36,90,159,.22);transition:background .15s,transform .15s}.demo-cta a:hover{background:#1d4c88;transform:translateY(-1px)}.demo-cta small{font-size:12px;font-weight:700;color:#8aa1c1}
     @media(max-width:880px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.links{gap:14px}.about-inner{grid-template-columns:1fr}}
     @media(max-width:600px){.shell{padding:0 16px}.nav{height:62px}.brand{font-size:20px}.links a:not(.github){display:none}.github span{display:none}.hero{padding:44px 0 40px}.hero-logo{width:min(180px,55vw)}.hero h1{font-size:32px}.hero p{font-size:14px}.search{height:54px}.kbd{display:none}.catalog h2{font-size:22px}.tabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}.tab{white-space:nowrap;padding:10px 13px}.cards{grid-template-columns:1fr;gap:15px}.footer-inner{flex-direction:column}.modal{padding:20px}.downloads{grid-template-columns:1fr}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.card,.tab,.search{transition:none}}
@@ -60,6 +62,8 @@
       <p>제가 쓰려고 만들었는데, 같이 씁시다.<br><b>수업 · 평가 · 학교 업무</b>에 쓰는 도구들을 모아 놨어요.</p>
       <div class="stats"><span class="stat">🌐 바로 쓰는 웹 도구<b id="statWeb">0</b></span><span class="stat">💾 설치하는 앱<b id="statApp">0</b></span></div>
       <label class="search" for="searchInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 5 5"/></svg><input id="searchInput" type="search" placeholder="채점, 시간표, 빈칸… 필요한 걸 검색해 보세요!" autocomplete="off"/><span class="kbd">/</span></label>
+      <!-- 연수용 임시 버튼(OMR 체험): 연수가 끝나면 이 블록과 위 .demo-cta 스타일을 지운다. -->
+      <div class="demo-cta"><a href="/forClass/omr-grader.html?demo=1">✏️ OMR 서술형 채점 체험해 보기 <span aria-hidden="true">→</span></a><small>로그인 없이 · 실제 기록에 저장되지 않아요</small></div>
     </div></section>
 
     <section class="catalog" id="tools"><div class="shell">
