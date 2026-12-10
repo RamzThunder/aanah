@@ -32,6 +32,9 @@
       height: 100vh;
       overflow: hidden;
     }
+    .home-link { display: inline-flex; gap: 6px; align-items: center; margin-bottom: 10px; font-size: 13px; font-weight: 700; color: var(--accent-dark); text-decoration: none; }
+    .home-link:hover { text-decoration: underline; }
+    .home-link img { width: 22px; height: 21px; }
     aside {
       border-right: 1px solid var(--line);
       background: var(--soft);
@@ -756,6 +759,7 @@
 <body>
   <div class="app">
     <aside>
+      <a class="home-link" href="/"><img src="/assets/icon-512.png" alt="">아나! 홈으로</a>
       <h1>휴가 중 교육활동 계획 생성툴</h1>
 
       <label for="xlsxFile">수합 엑셀 파일</label>
