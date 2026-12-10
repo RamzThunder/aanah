@@ -809,6 +809,10 @@
         교장/교감도 순번에 포함
       </label>
       <label class="check">
+        <input id="excludeNonTeachers" type="checkbox" checked>
+        교사가 아닌 직원(실무사·주무관 등)은 명렬에서 빼기
+      </label>
+      <label class="check">
         <input id="continueFromPrevious" type="checkbox" checked>
         이전 휴가 다음 순번에서 이어서 생성
       </label>
@@ -898,6 +902,7 @@
       if (saved.startNo) $("startNo").value = saved.startNo;
       if (saved.teachersPerDay) $("teachersPerDay").value = saved.teachersPerDay;
       $("includeAdmin").checked = Boolean(saved.includeAdmin);
+      $("excludeNonTeachers").checked = saved.excludeNonTeachers !== false;
       $("continueFromPrevious").checked = saved.continueFromPrevious !== false;
       applyVacationDateSettings($("vacationType").value);
     }
@@ -911,6 +916,7 @@
         startNo: $("startNo").value,
         teachersPerDay: $("teachersPerDay").value,
         includeAdmin: $("includeAdmin").checked,
+        excludeNonTeachers: $("excludeNonTeachers").checked,
         continueFromPrevious: $("continueFromPrevious").checked
       });
       saveCurrentVacationDateSettings();
@@ -1334,6 +1340,13 @@
         if (row.length) rows.push(row);
       }
       return rows;
+    }
+
+    // 직위 칸에 이 말이 들어가면 교사가 아닌 직원으로 본다. 「영양교사」·「사서교사」는 교사라 걸리지 않는다.
+    const NON_TEACHER_ROLE = /실무사|주무관|행정|공무직|조리|돌봄|전담사|사회복무|지킴이|당직|미화|시설|운전|경비|영양사|원어민|강사/;
+
+    function isNonTeacher(person) {
+      return NON_TEACHER_ROLE.test(String(person?.role || ""));
     }
 
     function readStaff(rows, includeAdmin) {
@@ -2949,7 +2962,9 @@
           xlsxName: xlsxFile?.name || inputCache.xlsxName || "저장된 수합 자료",
           hwpxName: staffFile?.name || inputCache.hwpxName || "저장된 명렬 자료"
         });
-        const allStaff = readStaff(hwpxRows, true);
+        const parsedStaff = readStaff(hwpxRows, true);
+        const excludedNonTeachers = $("excludeNonTeachers").checked ? parsedStaff.filter(isNonTeacher) : [];
+        const allStaff = parsedStaff.filter((person) => !excludedNonTeachers.includes(person));
         const rotationStaff = $("includeAdmin").checked ? allStaff : allStaff.filter((person) => !isAdmin(person));
         const vacationType = $("vacationType").value;
         const holidays = parseHolidays($("holidays").value, vacationStart.getFullYear());
@@ -3033,7 +3048,7 @@
         $("downloadBtn").disabled = false;
         $("printBtn").disabled = false;
         const previous = findPreviousVacationRecord(vacationType);
-        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n시작 순번 ${startNo}번${previous && $("continueFromPrevious").checked ? `(${previous.label} 다음 순번 이어받음)` : ""}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
+        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)${excludedNonTeachers.length ? `\n교사가 아닌 직원 ${excludedNonTeachers.length}명 제외(${excludedNonTeachers.map((person) => person.role).join(", ")})` : ""}\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n시작 순번 ${startNo}번${previous && $("continueFromPrevious").checked ? `(${previous.label} 다음 순번 이어받음)` : ""}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
       } catch (error) {
         console.error(error);
         setStatus(error.message || String(error), true);
@@ -3246,7 +3261,7 @@
       }
     }
     $("clearSwapHistoryBtn")?.addEventListener("click", clearSwapHistory);
-    ["vacationType", "vacationStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "continueFromPrevious"].forEach((id) => {
+    ["vacationType", "vacationStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "excludeNonTeachers", "continueFromPrevious"].forEach((id) => {
       const input = $(id);
       input?.addEventListener(id === "holidays" ? "input" : "change", () => {
         if (id === "vacationType") applyVacationDateSettings($("vacationType").value);
