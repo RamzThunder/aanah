@@ -94,6 +94,17 @@
       white-space: pre-wrap;
     }
     .status.error { color: var(--danger); border-color: #efb8b2; background: #fff8f7; }
+    .drive-box { margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; font-size: 12px; line-height: 1.5; }
+    .drive-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .drive-head strong { font-size: 13px; }
+    .drive-account { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .drive-status { margin-top: 4px; color: var(--muted); }
+    .drive-status[data-state="saved"] { color: var(--ok); }
+    .drive-status[data-state="error"], .drive-status[data-state="expired"], .drive-status[data-state="conflict"] { color: var(--danger); }
+    .drive-status[data-state="pending"], .drive-status[data-state="offline"], .drive-status[data-state="choose"] { color: var(--warn); }
+    .drive-actions { display: flex; gap: 6px; }
+    .drive-actions button { margin-top: 8px; padding: 7px 8px; font-size: 12px; }
+    .drive-actions button[hidden] { display: none; }
     .preview-shell {
       max-width: none;
       margin: 0 auto;
@@ -772,6 +783,16 @@
       <a class="home-link" href="/"><img src="/assets/icon-512.png" alt="">아나! 홈으로</a>
       <h1>휴가 중 교육활동 계획 생성툴</h1>
 
+      <section id="driveBox" class="drive-box no-print" hidden>
+        <div class="drive-head"><strong>구글 드라이브 저장</strong><span id="driveAccount" class="drive-account"></span></div>
+        <div id="driveStatus" class="drive-status">구글 로그인 전 · 이 기기에만 저장됩니다</div>
+        <div class="drive-actions">
+          <button id="driveSignInBtn" type="button">구글 로그인</button>
+          <button id="driveSyncBtn" class="secondary" type="button" hidden>지금 맞추기</button>
+          <button id="driveSignOutBtn" class="secondary" type="button" data-drive-no-auto hidden>로그아웃</button>
+        </div>
+      </section>
+
       <label for="xlsxFile">수합 엑셀 파일</label>
       <input id="xlsxFile" type="file" accept=".xlsx">
 
@@ -849,6 +870,7 @@
     </main>
   </div>
 
+  <script src="/forClass/google-drive-sync.js"></script>
   <script>
     const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
 
@@ -902,6 +924,8 @@
         localStorage.setItem(key, JSON.stringify(value));
       } catch {
       }
+      // 구글 드라이브에 연결돼 있으면 잠시 뒤 드라이브에도 저장한다(아래 setupDriveSync).
+      window.vacationDrive?.changed();
     }
 
     function loadSavedSettings() {
@@ -3393,6 +3417,136 @@
         if (id === "vacationType") renderSwapHistory();
       });
     });
+
+    // ---------- 구글 드라이브 저장 ----------
+    // 평가 도구 모음(forClass)의 google-drive-sync.js를 같이 쓴다. aanah.fyi/forClass로 열리므로 같은 주소라
+    // forClass에서 한 구글 로그인을 그대로 이어 쓴다. 서버(아나)에는 아무것도 저장하지 않고,
+    // 선생님 본인 드라이브의 「평가 도구 모음」 폴더에 JSON 파일 하나로 저장한다.
+    // 드라이브 파일 내용은 설정 백업과 같은 localStorage 항목들이다.
+    const DRIVE_PULLED_KEY = "vacationPlanDrivePulled";
+    const DRIVE_CONTENT_FIELDS = ["inputCache", "manualActivities", "manualUnavailable", "semesterExclusion", "pinnedAssignments", "assignmentsSnapshot", "vacationRecords", "swapHistory"];
+
+    function driveBuild() {
+      const data = { version: 1 };
+      Object.entries(BACKUP_KEY_MAP).forEach(([field, storageKey]) => {
+        const value = readJsonStorage(storageKey, null);
+        if (value !== null) data[field] = value;
+      });
+      // 계획서를 만들 때마다 바뀌는 저장 시각은 빼서, 내용이 같으면 드라이브에 다시 올리지 않게 한다.
+      if (data.inputCache && typeof data.inputCache === "object") {
+        const { savedAt, ...rest } = data.inputCache;
+        data.inputCache = rest;
+      }
+      return data;
+    }
+
+    function driveApply(data) {
+      if (!data || typeof data !== "object") throw new Error("드라이브 파일 형식이 올바르지 않습니다.");
+      Object.entries(BACKUP_KEY_MAP).forEach(([field, storageKey]) => {
+        try {
+          if (field in data) localStorage.setItem(storageKey, JSON.stringify(data[field]));
+          else localStorage.removeItem(storageKey);
+        } catch {
+        }
+      });
+    }
+
+    // 설정만 있고 명렬·배정·기록이 없으면 빈 기기로 본다. 빈 기기에서 처음 로그인하면 드라이브 기록을 바로 받는다.
+    function driveIsEmpty() {
+      const data = driveBuild();
+      return DRIVE_CONTENT_FIELDS.every((field) => {
+        const value = data[field];
+        if (!value || typeof value !== "object") return true;
+        return Object.keys(value).filter((key) => key !== "savedAt").length === 0;
+      });
+    }
+
+    function setupDriveSync() {
+      const sync = window.GoogleDriveSync;
+      const box = $("driveBox");
+      if (!sync || !box) return;
+      box.hidden = false;
+      let choosing = false;
+
+      const doc = sync.createDoc({
+        app: "vacation-plan",
+        title: () => "휴가 중 교육활동 계획",
+        build: driveBuild,
+        apply: driveApply,
+        // 「이 컴퓨터 기록으로 저장」을 고르면 드라이브 내용은 합치지 않고 이 기기 기록으로 덮는다(덮기 전 양쪽 모두 드라이브 백업 폴더에 남는다).
+        merge: () => {},
+        isEmpty: driveIsEmpty,
+        delay: 3000,
+        onStatus: ({ state, message }) => {
+          const el = $("driveStatus");
+          el.textContent = message;
+          el.dataset.state = state;
+        },
+        onPulled: () => {
+          sessionStorage.setItem(DRIVE_PULLED_KEY, "1");
+          location.reload();
+        },
+        resolveConflict: ({ timeLabel }) => window.confirm(
+          `다른 컴퓨터에서 바꾼 기록(${timeLabel} 저장)과 이 컴퓨터에서 바꾼 기록이 겹칩니다.\n\n` +
+          "[확인] 드라이브 기록으로 바꾸기\n[취소] 이 컴퓨터 기록으로 드라이브 덮어쓰기\n\n" +
+          "어느 쪽을 고르든 사라지는 쪽은 드라이브 「평가 도구 모음/백업」 폴더에 남겨 둡니다."
+        ) ? "remote" : "local",
+        // 이 기기에도, 드라이브에도 기록이 있는데 아직 서로 연결되지 않았을 때(또는 다른 구글 계정으로 바꿨을 때)
+        onNeedChoice: (files) => {
+          if (choosing) return;
+          choosing = true;
+          // 동기화 작업이 끝난 뒤에 열어야 고른 작업이 바로 실행된다.
+          setTimeout(() => {
+            try {
+              const file = files[0];
+              if (!file) { doc.createFile(); return; }
+              const useDrive = window.confirm(
+                `구글 드라이브에 저장된 기록이 있습니다(${sync.timeLabel(file.modifiedTime)} 저장).\n\n` +
+                "[확인] 드라이브 기록으로 바꾸기\n[취소] 이 컴퓨터 기록을 드라이브에 저장하기\n\n" +
+                "어느 쪽을 고르든 사라지는 쪽은 드라이브 「평가 도구 모음/백업」 폴더에 남겨 둡니다."
+              );
+              if (useDrive) doc.openFile(file.id);
+              else doc.mergeFile(file.id);
+            } finally {
+              choosing = false;
+            }
+          }, 0);
+        }
+      });
+      window.vacationDrive = doc;
+
+      function renderAuth() {
+        const state = sync.authState();
+        const account = sync.account();
+        $("driveAccount").textContent = account ? account.email : "";
+        $("driveSignInBtn").hidden = state === "signed-in";
+        $("driveSignInBtn").textContent = state === "expired" ? "다시 연결" : "구글 로그인";
+        $("driveSyncBtn").hidden = state !== "signed-in";
+        $("driveSignOutBtn").hidden = state === "signed-out";
+      }
+      sync.onAuthChange(renderAuth);
+      renderAuth();
+      sync.prepare().catch(() => {});
+
+      $("driveSignInBtn").addEventListener("click", () => {
+        sync.signIn().catch((error) => $("driveStatus").textContent = error.message);
+      });
+      $("driveSyncBtn").addEventListener("click", () => doc.open());
+      $("driveSignOutBtn").addEventListener("click", async () => {
+        if (doc.hasPendingChanges && !window.confirm("아직 드라이브에 올라가지 않은 변경이 있습니다. 그래도 로그아웃할까요?")) return;
+        await sync.signOut();
+        renderAuth();
+      });
+      // 다른 탭(예: 평가 도구 모음)에서 로그인·로그아웃해도 버튼을 맞춘다.
+      window.addEventListener("storage", (event) => { if (event.key === sync.AUTH_KEY) renderAuth(); });
+
+      if (sessionStorage.getItem(DRIVE_PULLED_KEY) === "1") {
+        sessionStorage.removeItem(DRIVE_PULLED_KEY);
+        showToast("구글 드라이브의 최신 기록을 불러왔습니다.");
+      }
+      if (sync.authState() === "signed-in") doc.open();
+    }
+    setupDriveSync();
   </script>
 </body>
 </html>
