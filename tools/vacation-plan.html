@@ -1130,7 +1130,8 @@
         for (const [slotText, savedPerson] of Object.entries(slots)) {
           const slot = Number(slotText);
           if (!Number.isInteger(slot) || slot < 0 || slot >= teachersPerDay) continue;
-          const person = staff.find((item) => item.name === savedPerson?.name) || savedPerson;
+          // 지금 명렬에 없는 사람(퇴직·전출 등)의 배정은 불러오지 않는다.
+          const person = staff.find((item) => item.name === savedPerson?.name);
           if (!personName(person)) continue;
           if (!assignments.has(key)) assignments.set(key, []);
           if (!pinnedSlots.has(key)) pinnedSlots.set(key, new Set());
@@ -1155,7 +1156,8 @@
         for (const [slotText, savedPerson] of Object.entries(slots)) {
           const slot = Number(slotText);
           if (!Number.isInteger(slot) || slot < 0 || slot >= teachersPerDay) continue;
-          const person = staff.find((item) => item.name === savedPerson?.name) || savedPerson;
+          // 지금 명렬에 없는 사람(퇴직·전출 등)의 배정은 불러오지 않는다.
+          const person = staff.find((item) => item.name === savedPerson?.name);
           if (!personName(person)) continue;
           if (!assignments.has(key)) assignments.set(key, []);
           assignments.get(key)[slot] = { ...person };
@@ -1187,12 +1189,29 @@
       return VACATION_LABELS[$("vacationType").value] || "휴가";
     }
 
-    function effectiveStartNo() {
-      if ($("continueFromPrevious").checked) {
-        const previous = findPreviousVacationRecord($("vacationType").value);
-        if (previous?.nextNo) return Number(previous.nextNo);
-      }
+    // 이전 휴가의 다음 순번을 지금 명렬에서 찾는다. 명렬 번호는 교사가 바뀌면 밀리므로 이름으로 찾고,
+    // 그 사람이 명렬에 없으면(퇴직·전출) 이전 순번 대기열에서 그다음 사람으로 넘어간다.
+    function resolvePreviousStart(staff) {
+      if (!$("continueFromPrevious").checked) return null;
+      const previous = findPreviousVacationRecord($("vacationType").value);
+      if (!previous) return null;
+      const queue = Array.isArray(previous.nextQueue) && previous.nextQueue.length ? previous.nextQueue : [previous.nextName].filter(Boolean);
+      const person = queue.map((name) => staff.find((item) => item.name === name)).find(Boolean) || null;
+      const missingName = previous.nextName && !staff.some((item) => item.name === previous.nextName) ? previous.nextName : "";
+      return { previous, person, missingName };
+    }
+
+    function effectiveStartNo(staff = []) {
+      const resolved = resolvePreviousStart(staff);
+      if (resolved?.person) return resolved.person.no;
+      if (resolved?.previous?.nextNo) return Number(resolved.previous.nextNo);
       return Number($("startNo").value || 3);
+    }
+
+    function startNoteText(staff) {
+      const resolved = resolvePreviousStart(staff);
+      if (!resolved?.missingName || !resolved.person) return "";
+      return `\n(이전 다음 순번 ${resolved.missingName}님이 지금 명렬에 없어 ${resolved.person.no}번 ${resolved.person.name}님부터 시작)`;
     }
 
     function saveVacationRecord() {
@@ -1208,6 +1227,7 @@
         teachersPerDay: latestState.teachersPerDay,
         nextNo: latestState.nextStaff?.no || null,
         nextName: latestState.nextStaff?.name || "",
+        nextQueue: latestState.nextQueueNames || [],
         assignments: pinnedStateToRaw(latestState.assignments, allSlotsAsPinned(latestState.assignments)),
         pinnedAssignments: pinnedStateToRaw(latestState.assignments, latestState.pinnedSlots)
       };
@@ -1801,7 +1821,7 @@
       }
 
       const counts = countsFromAssignments(staff, assignments);
-      return { assignments, counts, nextStaff: queue[0] || null };
+      return { assignments, counts, nextStaff: queue[0] || null, queueNames: queue.map((person) => person.name) };
     }
 
     function isAdmin(person) {
@@ -2071,7 +2091,7 @@
         <span class="pill">명렬 ${latestState.staff.length}명</span>
         <span class="pill">현재 배치 ${totalAssigned}건</span>
         <span class="pill">${Number(latestState.teachersPerDay) === 2 ? "2명 모드: 오전/오후" : "1명 모드"}</span>
-        ${previous ? `<span class="pill">이전 다음 순번 ${previous.nextNo}번 ${escapeHtml(previous.nextName || "")}</span>` : ""}
+        ${previous ? `<span class="pill">이전 다음 순번 ${escapeHtml(previous.nextName || `${previous.nextNo}번`)}</span>` : ""}
         <button id="openManualUnavailableBtn" class="secondary" type="button">근무 제외일 설정</button>
         <button id="openManualActivityBtn" class="secondary" type="button">교육활동 추가</button>
         <button id="openSwapBtn" class="secondary" type="button">1:1 맞교환</button>
@@ -2534,10 +2554,11 @@
         ? latestState.staff
         : latestState.staff.filter((person) => !isAdmin(person));
       const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
-      const { assignments, nextStaff } = regenerateTeachers(
+      const startNo = effectiveStartNo(rotationStaff);
+      const { assignments, nextStaff, queueNames } = regenerateTeachers(
         rotationStaff,
         latestState.unavailableByDay,
-        effectiveStartNo(),
+        startNo,
         teachersPerDay,
         latestState.vacationStart,
         latestState.vacationEnd,
@@ -2548,9 +2569,10 @@
       latestState.assignments = assignments;
       latestState.teachersPerDay = teachersPerDay;
       latestState.nextStaff = nextStaff;
+      latestState.nextQueueNames = queueNames;
       refreshInteractiveOutput();
       const fixedCount = [...latestState.pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0);
-      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.\n시작 순번 ${effectiveStartNo()}번\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
+      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.\n시작 순번 ${startNo}번${startNoteText(rotationStaff)}\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
     }
 
     function saveCurrentStateToBrowser() {
@@ -3019,7 +3041,7 @@
           }
           if (!slots.size) pinnedSlots.delete(key);
         }
-        const startNo = effectiveStartNo();
+        const startNo = effectiveStartNo(rotationStaff);
         const nextStaff = rotationStaff.find((person) => person.no >= startNo) || rotationStaff[0] || null;
         latestState = buildState({
           staff: allStaff,
@@ -3050,7 +3072,7 @@
         $("downloadBtn").disabled = false;
         $("printBtn").disabled = false;
         const previous = findPreviousVacationRecord(vacationType);
-        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)${excludedNonTeachers.length ? `\n교사가 아닌 직원 ${excludedNonTeachers.length}명 제외(${excludedNonTeachers.map((person) => person.role).join(", ")})` : ""}\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n시작 순번 ${startNo}번${previous && $("continueFromPrevious").checked ? `(${previous.label} 다음 순번 이어받음)` : ""}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
+        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)${excludedNonTeachers.length ? `\n교사가 아닌 직원 ${excludedNonTeachers.length}명 제외(${excludedNonTeachers.map((person) => person.role).join(", ")})` : ""}\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n시작 순번 ${startNo}번${previous && $("continueFromPrevious").checked ? `(${previous.label} 다음 순번 이어받음)` : ""}${startNoteText(rotationStaff)}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
       } catch (error) {
         console.error(error);
         setStatus(error.message || String(error), true);
