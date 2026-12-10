@@ -2965,6 +2965,8 @@
         const parsedStaff = readStaff(hwpxRows, true);
         const excludedNonTeachers = $("excludeNonTeachers").checked ? parsedStaff.filter(isNonTeacher) : [];
         const allStaff = parsedStaff.filter((person) => !excludedNonTeachers.includes(person));
+        // 지난 배정에 남아 있던 교사가 아닌 직원도 다시 불러오지 않는다.
+        const excludedNames = new Set(excludedNonTeachers.map((person) => person.name));
         const rotationStaff = $("includeAdmin").checked ? allStaff : allStaff.filter((person) => !isAdmin(person));
         const vacationType = $("vacationType").value;
         const holidays = parseHolidays($("holidays").value, vacationStart.getFullYear());
@@ -2995,7 +2997,7 @@
           if (isOffDay(key)) continue;
           const target = assignments.get(key) || [];
           people.forEach((person, index) => {
-            if (!personName(person) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
+            if (!personName(person) || excludedNames.has(personName(person)) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
             target[index] = person;
           });
           assignments.set(key, target);
@@ -3005,7 +3007,7 @@
           if (isOffDay(key)) continue;
           const target = assignments.get(key) || [];
           people.forEach((person, index) => {
-            if (!personName(person) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
+            if (!personName(person) || excludedNames.has(personName(person)) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
             target[index] = person;
           });
           assignments.set(key, target);
