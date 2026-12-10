@@ -137,6 +137,16 @@
       gap: 14px;
       align-items: start;
     }
+    .workspace.with-compare { grid-template-columns: minmax(210px, 270px) minmax(560px, 1fr) minmax(240px, 300px); }
+    .compare-select { width: auto; max-width: 150px; }
+    .compare-list { max-height: 75vh; overflow: auto; padding: 0 12px 12px; }
+    .compare-row { display: grid; grid-template-columns: 74px 1fr; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+    .compare-row.weekend { color: #999; }
+    .compare-row > div { display: flex; flex-direction: column; gap: 2px; }
+    .compare-name i { font-style: normal; font-size: 11px; color: #888; margin-right: 4px; }
+    .compare-name.is-selected { background: #fff3c4; border-radius: 4px; font-weight: 700; }
+    .compare-off { color: #aaa; }
+    .compare-panel .hint { padding: 0 12px; }
     .panel {
       border: 1px solid var(--line);
       background: #fff;
@@ -871,6 +881,7 @@
     let latestSummaryHtml = "";
     let latestState = null;
     let selectedStaffName = "";
+    let compareType = "";
 
     function setStatus(message, error = false) {
       $("status").textContent = message;
@@ -1115,9 +1126,20 @@
       ]));
     }
 
+    // 배정 저장분은 날짜를 키로 한 곳에 모아 둔다. 지금 휴가 기간의 날짜만 바꾸고 다른 방학 날짜는 그대로 둬서,
+    // 학기말방학을 저장해도 겨울방학 배정이 지워지지 않게 한다.
+    function mergeRawForCurrentVacation(storageKey, currentRaw) {
+      const currentDays = new Set(eachDay(latestState.vacationStart, latestState.vacationEnd).map(ymd));
+      const merged = {};
+      for (const [key, slots] of Object.entries(readJsonStorage(storageKey, {}))) {
+        if (!currentDays.has(key)) merged[key] = slots;
+      }
+      return { ...merged, ...currentRaw };
+    }
+
     function savePinnedAssignments() {
       if (!latestState) return;
-      writeJsonStorage(PINNED_ASSIGNMENTS_KEY, pinnedStateToRaw(latestState.assignments, latestState.pinnedSlots));
+      writeJsonStorage(PINNED_ASSIGNMENTS_KEY, mergeRawForCurrentVacation(PINNED_ASSIGNMENTS_KEY, pinnedStateToRaw(latestState.assignments, latestState.pinnedSlots)));
     }
 
     function loadPinnedAssignments(staff, vacationStart, vacationEnd, teachersPerDay) {
@@ -1144,7 +1166,7 @@
 
     function saveAssignmentsSnapshot() {
       if (!latestState) return;
-      writeJsonStorage(ASSIGNMENTS_SNAPSHOT_KEY, pinnedStateToRaw(latestState.assignments, allSlotsAsPinned(latestState.assignments)));
+      writeJsonStorage(ASSIGNMENTS_SNAPSHOT_KEY, mergeRawForCurrentVacation(ASSIGNMENTS_SNAPSHOT_KEY, pinnedStateToRaw(latestState.assignments, allSlotsAsPinned(latestState.assignments))));
     }
 
     function loadAssignmentsSnapshot(staff, vacationStart, vacationEnd, teachersPerDay) {
@@ -2104,6 +2126,7 @@
         <button id="openManualUnavailableBtn" class="secondary" type="button">근무 제외일 설정</button>
         <button id="openManualActivityBtn" class="secondary" type="button">교육활동 추가</button>
         <button id="openSwapBtn" class="secondary" type="button">1:1 맞교환</button>
+        <button id="toggleCompareBtn" class="secondary" type="button">${compareType ? "다른 방학 닫기" : "다른 방학 같이 보기"}</button>
         <button id="regenerateBtn" class="secondary" type="button">순번 생성</button>
         <button id="copyTableBtn" class="secondary" type="button">표 복사</button>
         <button id="saveStateBtn" class="secondary" type="button">브라우저 저장</button>
@@ -2121,7 +2144,7 @@
           </div>
         </details>
       </div>
-      <div class="workspace">
+      <div class="workspace${compareType ? " with-compare" : ""}">
         <section class="panel roster-panel">
           <div class="panel-head">
             <h2 class="panel-title">교직원 명렬</h2>
@@ -2140,11 +2163,62 @@
           </div>
           ${renderPlanner(latestState)}
         </section>
+        ${compareType ? renderComparePanel() : ""}
       </div>
       ${renderManualUnavailableDialog(latestState)}
       ${renderManualActivityDialog(latestState)}
       ${renderSwapDialog(latestState)}
       ${renderResetDialog()}`;
+    }
+
+    function compareCandidates() {
+      const records = loadVacationRecords();
+      return Object.keys(VACATION_LABELS).filter((type) => type !== latestState?.vacationType && records[type]?.assignments);
+    }
+
+    function parseYmd(text) {
+      const [y, m, d] = String(text || "").split("-").map(Number);
+      return y && m && d ? new Date(y, m - 1, d) : null;
+    }
+
+    // 「브라우저 저장」으로 남긴 다른 방학의 배정을 읽기 전용으로 보여 준다.
+    function renderComparePanel() {
+      const candidates = compareCandidates();
+      const record = loadVacationRecords()[compareType];
+      const options = candidates.map((type) => `<option value="${type}"${type === compareType ? " selected" : ""}>${escapeHtml(VACATION_LABELS[type])}</option>`).join("");
+      const head = `<div class="panel-head">
+          <h2 class="panel-title">다른 방학 배정</h2>
+          ${candidates.length ? `<select id="compareTypeSelect" class="compare-select">${options}</select>` : ""}
+        </div>`;
+      if (!record) {
+        return `<section class="panel compare-panel">${head}<p class="hint compare-empty">저장된 다른 방학 계획이 없어요. 다른 방학을 만든 뒤 「브라우저 저장」을 누르면 여기에서 같이 볼 수 있어요.</p></section>`;
+      }
+      const start = parseYmd(record.start);
+      const end = parseYmd(record.end);
+      const slotCount = Number(record.teachersPerDay) === 2 ? 2 : 1;
+      const slotLabels = slotCount === 2 ? ["오전", "오후"] : [""];
+      const query = norm(latestState.filter || "");
+      const selected = query && latestState.staff.some((person) => person.name === query) ? query : "";
+      const rows = start && end ? eachDay(start, end).map((day) => {
+        const key = ymd(day);
+        const weekend = day.getDay() === 0 || day.getDay() === 6;
+        const slots = record.assignments[key] || {};
+        const names = slotLabels.map((label, index) => {
+          const name = slots[index]?.name || "";
+          if (!name) return "";
+          const mark = query && name.includes(query) ? " is-selected" : "";
+          return `<span class="compare-name${mark}" data-name="${escapeAttr(name)}">${label ? `<i>${label}</i>` : ""}${escapeHtml(name)}</span>`;
+        }).filter(Boolean).join("");
+        const body = names || `<span class="compare-off">${weekend ? "주말" : "근무 없음"}</span>`;
+        return `<div class="compare-row${weekend ? " weekend" : ""}"><b>${day.getMonth() + 1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]})</b><div>${body}</div></div>`;
+      }).join("") : "";
+      const total = countsFromRawAssignments(record.assignments);
+      const myCount = selected ? (total.get(selected) || 0) : null;
+      return `<section class="panel compare-panel">
+        ${head}
+        <p class="hint">${start ? `${start.getMonth() + 1}/${start.getDate()}` : ""}~${end ? `${end.getMonth() + 1}/${end.getDate()}` : ""} · 보기 전용${record.nextName ? ` · 다음 순번 ${escapeHtml(record.nextName)}` : ""}${selected ? `<br>${escapeHtml(selected)}님 ${myCount}회` : ""}</p>
+        <div class="compare-list">${rows}</div>
+      </section>`;
     }
 
     function renderResetDialog() {
@@ -3092,6 +3166,23 @@
     onClick("saveStateBtn", saveCurrentStateToBrowser);
     onClick("backupStateBtn", downloadBackup);
     onClick("restoreBackupBtn", () => $("restoreBackupInput")?.click());
+    onClick("toggleCompareBtn", () => {
+      compareType = compareType ? "" : (compareCandidates()[0] || "none");
+      refreshInteractiveOutput();
+    });
+    // 명렬 검색칸에 이름을 치면 다른 방학 배정에서도 그 이름을 칠해 준다.
+    document.addEventListener("input", (event) => {
+      if (event.target?.id !== "staffSearch") return;
+      const query = norm(event.target.value || "");
+      document.querySelectorAll(".compare-name").forEach((item) => {
+        item.classList.toggle("is-selected", Boolean(query) && item.dataset.name.includes(query));
+      });
+    });
+    document.addEventListener("change", (event) => {
+      if (event.target?.id !== "compareTypeSelect") return;
+      compareType = event.target.value;
+      refreshInteractiveOutput();
+    });
     onClick("sideRestoreBackupBtn", () => $("sideRestoreBackupInput")?.click());
     // 복원용 파일 입력은 사이드바(처음부터 있음)와 결과 도구줄(계획서 생성 뒤 그려짐) 두 곳이라, 문서 단위로 받는다.
     document.addEventListener("change", async (event) => {
