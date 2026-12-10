@@ -815,6 +815,8 @@
 
       <button id="generateBtn">계획서 생성</button>
       <button id="printBtn" class="secondary" disabled>인쇄 / PDF 저장</button>
+      <button id="sideRestoreBackupBtn" class="secondary" type="button">백업 파일로 복원</button>
+      <input id="sideRestoreBackupInput" type="file" accept="application/json,.json" hidden>
 
       <div id="status" class="status">수합 엑셀과 교직원명렬 HWPX를 선택하세요.</div>
       <section class="swap-dashboard no-print">
@@ -3042,7 +3044,10 @@
     onClick("saveStateBtn", saveCurrentStateToBrowser);
     onClick("backupStateBtn", downloadBackup);
     onClick("restoreBackupBtn", () => $("restoreBackupInput")?.click());
-    $("restoreBackupInput")?.addEventListener("change", async (event) => {
+    onClick("sideRestoreBackupBtn", () => $("sideRestoreBackupInput")?.click());
+    // 복원용 파일 입력은 사이드바(처음부터 있음)와 결과 도구줄(계획서 생성 뒤 그려짐) 두 곳이라, 문서 단위로 받는다.
+    document.addEventListener("change", async (event) => {
+      if (!["restoreBackupInput", "sideRestoreBackupInput"].includes(event.target?.id)) return;
       const file = event.target.files?.[0];
       await restoreBackupFromFile(file);
       event.target.value = "";
