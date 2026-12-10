@@ -3479,7 +3479,10 @@
         delay: 3000,
         onStatus: ({ state, message }) => {
           const el = $("driveStatus");
-          el.textContent = message;
+          // 상태 문구는 채점기용으로 쓰여 있어서 이 도구에 맞게 바꿔 보여 준다.
+          el.textContent = String(message || "")
+            .replace(/채점을 시작하면|채점하면/g, "계획을 저장하면")
+            .replace("다른 기기의 변경과 겹칩니다 · 드라이브 창에서 확인해 주세요", "다른 컴퓨터의 변경과 겹칩니다 · 「지금 맞추기」를 눌러 골라 주세요");
           el.dataset.state = state;
         },
         onPulled: () => {
