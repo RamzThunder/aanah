@@ -128,6 +128,11 @@ const apps = [
   detail:'현재 교시, 다음 일정까지 남은 시간, 개인 시간표를 한눈에 보여 주는 데스크톱 위젯이에요.',
   features:['현재 교시와 다음 일정까지 남은 시간 표시','일반 시정·HWPX 특별 시간표·쉬는 날 관리','컴시간 알리미 시간표 불러오기, 월요일 자동 갱신','반별 진도 메모 저장, 다음 수업 때 자동 안내','미니 모드·항상 위 고정·색상/글꼴 설정, 자동 업데이트'],
   tags:['시정표','위젯','진도'],release:'RamzThunder/whattime-releases',repo:`${GH}/whattime`,version:'3.1.6',updated:'2026-11-08',order:1},
+ {id:'vacationplan',name:'휴가 중 교육활동 계획 생성툴',kind:'web',category:'학교 업무',icon:'calendar',tint:'#fff3df',
+  desc:'방학 근무교사 순번표, 명렬이랑 수합 엑셀만 넣으면 뚝딱.',
+  detail:'교직원명렬(HWPX)과 부서별 수합 엑셀을 넣으면 방학 중 근무교사를 순번대로 배정하고, 계획서 첫 번째 표를 만들어 주는 도구예요. 올린 파일은 서버로 보내지 않고 이 브라우저 안에서만 읽어요.',
+  features:['주말·공휴일 빼고 명렬 순번대로 근무교사 자동 배정','연수·출장·연가 기간은 그날 배정에서 자동 제외','끌어다 놓기·1:1 맞교환·고정 근무, 다음 방학으로 순번 이어받기','한글 표 붙여넣기용 복사, 엑셀·CSV·순번표 내려받기'],
+  tags:['방학','근무','순번','계획서'],url:`${PAGES}/tools/vacation-plan`,repo:`${GH}/aanah`,version:'1.0.0',updated:'2026-12-10',order:1.5},
  {id:'forclass',shot:'assets/shots/forclass.jpg',name:'평가 도구 모음',kind:'web',category:'평가·채점',icon:'hub',tint:'#e8f3f8',
   desc:'OMR·글쓰기·말하기 채점기를 한곳에서! 학생 명렬도 여기서 한 번에 등록해요.',
   detail:'지필·수행평가 채점 도구들의 시작 페이지예요. 학생 명렬을 한 번 등록하면 세 채점기에 함께 적용되고, 구글로 로그인하면 채점 기록과 명렬이 내 드라이브에 저장돼요.',
@@ -192,6 +197,7 @@ const icons={
  clock:'<circle cx="48" cy="49" r="32" fill="#fff" stroke="#318eac" stroke-width="6"/><path d="M48 27v24l16 9" stroke="#58b9ca" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="48" cy="49" r="4" fill="#318eac"/>',
  key:'<rect x="22" y="14" width="52" height="72" rx="4" fill="#fff" stroke="#9a5b2e" stroke-width="5"/><circle cx="62" cy="52" r="4" fill="#d48a4d"/><path d="M48 86V14" stroke="#f1d2b4" stroke-width="3"/><circle cx="36" cy="36" r="7" fill="#ffd56b" stroke="#9a5b2e" stroke-width="3"/><path d="M36 43v14m0-6h5m-5 5h4" stroke="#9a5b2e" stroke-width="3"/>',
  diary:'<rect x="22" y="16" width="54" height="68" rx="7" fill="#f6c1b7" stroke="#c78779" stroke-width="5"/><rect x="31" y="16" width="45" height="68" rx="4" fill="#fff" stroke="#c78779" stroke-width="5"/><path d="M41 35h24M41 47h18M41 59h22" stroke="#f6c1b7" stroke-width="5" stroke-linecap="round"/><path d="M60 16v18l5-4 5 4V16" fill="#e98f7f"/>',
+ calendar:'<rect x="16" y="20" width="64" height="62" rx="8" fill="#fff" stroke="#c18c48" stroke-width="5"/><path d="M16 38h64" stroke="#c18c48" stroke-width="5"/><path d="M33 14v12M63 14v12" stroke="#c18c48" stroke-width="5" stroke-linecap="round"/><g fill="#edb354"><rect x="27" y="47" width="10" height="9" rx="2"/><rect x="43" y="47" width="10" height="9" rx="2"/><rect x="59" y="47" width="10" height="9" rx="2" fill="#f5b9a3"/><rect x="27" y="63" width="10" height="9" rx="2"/><rect x="43" y="63" width="10" height="9" rx="2" fill="#f5b9a3"/></g>',
  seats:'<rect x="14" y="14" width="72" height="72" rx="10" fill="#fff" stroke="#2f5d50" stroke-width="5"/><path d="M28 24h44" stroke="#2f5d50" stroke-width="5" stroke-linecap="round"/><g stroke-width="3"><rect x="24" y="34" width="14" height="14" rx="3" fill="#b7a6f0" stroke="#6759a3"/><rect x="43" y="34" width="14" height="14" rx="3" fill="#b7a6f0" stroke="#6759a3"/><rect x="62" y="34" width="14" height="14" rx="3" fill="#9fd2bd" stroke="#387d70"/><rect x="24" y="53" width="14" height="14" rx="3" fill="#f5b9a3" stroke="#c06a4c"/><rect x="43" y="53" width="14" height="14" rx="3" fill="#fff" stroke="#9aa5a0" stroke-dasharray="3 3"/><rect x="62" y="53" width="14" height="14" rx="3" fill="#9fd2bd" stroke="#387d70"/></g>',
  sticker:'<path d="M16 26h66v42H62l-6 12-6-12H16z" fill="#ffe14d" stroke="#222" stroke-width="5" stroke-linejoin="round"/><rect x="24" y="34" width="30" height="9" fill="#222"/><path d="M24 53h46M24 60h30" stroke="#222" stroke-width="4"/><path d="M68 32l3 5 5 1-4 3 1 5-5-3-5 3 1-5-4-3 5-1z" fill="#e8402f"/>'
 };

@@ -1,0 +1,3250 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>휴가 중 교육활동 계획 생성툴</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #161616;
+      --muted: #5d6775;
+      --line: #cfd6df;
+      --soft: #f5f7fa;
+      --accent: #1769aa;
+      --accent-dark: #0f4f82;
+      --ok: #1b7f46;
+      --warn: #9b5b00;
+      --danger: #b3261e;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+      color: var(--ink);
+      background: #fff;
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      height: 100vh;
+      overflow: hidden;
+    }
+    aside {
+      border-right: 1px solid var(--line);
+      background: var(--soft);
+      padding: 18px;
+      overflow: auto;
+    }
+    main {
+      padding: 20px;
+      overflow: auto;
+      min-height: 0;
+    }
+    h1 { font-size: 20px; margin: 0 0 16px; }
+    h2 { font-size: 15px; margin: 22px 0 10px; }
+    label { display: block; font-size: 12px; font-weight: 700; margin: 12px 0 6px; }
+    input[type="file"], input[type="number"], input[type="text"], input[type="date"], select, textarea {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      font: inherit;
+      font-size: 13px;
+    }
+    textarea { min-height: 78px; resize: vertical; line-height: 1.45; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 6px;
+      padding: 10px 12px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 14px;
+    }
+    button:hover { background: var(--accent-dark); }
+    button.secondary {
+      background: #fff;
+      color: var(--accent-dark);
+      border: 1px solid var(--accent-dark);
+    }
+    button:disabled {
+      opacity: .55;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 14px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .status.error { color: var(--danger); border-color: #efb8b2; background: #fff8f7; }
+    .preview-shell {
+      max-width: none;
+      margin: 0 auto;
+    }
+    .empty {
+      border: 1px dashed var(--line);
+      background: var(--soft);
+      padding: 28px;
+      text-align: center;
+      color: var(--muted);
+      border-radius: 8px;
+    }
+    .doc h2 { font-size: 16px; margin: 22px 0 8px; }
+    .meta { font-size: 11px; color: #444; margin: 6px 0 12px; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td {
+      border: 1px solid #333;
+      padding: 5px 6px;
+      font-size: 12px;
+      vertical-align: middle;
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+    }
+    th { background: #f0f0f0; font-weight: 700; }
+    .main-table th:nth-child(1), .main-table td:nth-child(1) { width: 10%; text-align: center; }
+    .main-table th:nth-child(2), .main-table td:nth-child(2) { width: 8%; text-align: center; }
+    .main-table th:nth-child(3), .main-table td:nth-child(3) { width: 58%; }
+    .main-table th:nth-child(4), .main-table td:nth-child(4) { width: 24%; text-align: center; }
+    .plan { line-height: 1.45; }
+    .summary-table th:nth-child(1), .summary-table td:nth-child(1) { width: 9%; text-align: center; }
+    .summary-table th:nth-child(2), .summary-table td:nth-child(2) { width: 12%; text-align: center; }
+    .summary-table th:nth-child(3), .summary-table td:nth-child(3) { width: 20%; }
+    .summary-table th:nth-child(4), .summary-table td:nth-child(4) { width: 10%; text-align: center; }
+    .summary-table th:nth-child(5), .summary-table td:nth-child(5) { width: 16%; text-align: center; }
+    .summary-table th:nth-child(6), .summary-table td:nth-child(6) { width: 27%; font-size: 10px; color: #666; }
+    .summary-table th:nth-child(7), .summary-table td:nth-child(7) { width: 6%; text-align: center; color: var(--accent-dark); font-weight: 700; }
+    .holiday td { background: #fafafa; color: #555; }
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(210px, 270px) minmax(720px, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+    .panel {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 8px;
+      min-width: 0;
+    }
+    .roster-panel {
+      position: sticky;
+      top: 0;
+      align-self: start;
+      max-height: calc(100vh - 40px);
+      display: flex;
+      flex-direction: column;
+      z-index: 5;
+      min-height: 0;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .panel-title {
+      font-size: 14px;
+      font-weight: 800;
+      margin: 0;
+    }
+    .panel-head button {
+      width: auto;
+      margin: 0;
+      padding: 7px 9px;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.35;
+      margin: 0;
+    }
+    .roster-tools {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .search-input { margin: 0; }
+    .staff-list {
+      max-height: calc(100vh - 215px);
+      overflow: auto;
+      padding: 10px;
+      display: grid;
+      gap: 7px;
+    }
+    .roster-panel .staff-list {
+      max-height: none;
+      flex: 1;
+      min-height: 0;
+    }
+    .staff-card {
+      width: 100%;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      gap: 7px;
+      align-items: center;
+      border: 1px solid #d7dee7;
+      border-radius: 6px;
+      background: #fff;
+      color: var(--ink);
+      padding: 8px;
+      margin: 0;
+      cursor: grab;
+      text-align: left;
+    }
+    .staff-card:hover {
+      border-color: var(--accent);
+      background: #eef6fd;
+    }
+    .staff-card.admin {
+      border-color: #d8bf78;
+      background: #fff9e8;
+    }
+    .staff-no {
+      min-width: 26px;
+      color: var(--muted);
+      font-size: 11px;
+      text-align: right;
+    }
+    .staff-name {
+      font-weight: 800;
+      font-size: 13px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .staff-role {
+      border-radius: 999px;
+      background: #eef1f5;
+      color: #2f3b4a;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 3px 6px;
+    }
+    .staff-count {
+      border-radius: 999px;
+      background: #e9f4ed;
+      color: #17613a;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 3px 6px;
+      white-space: nowrap;
+    }
+    .staff-count.staff-count-summer {
+      background: #fde3ee;
+      color: #a02368;
+    }
+    .staff-count.staff-count-winter {
+      background: #e0f2fb;
+      color: #0f5f86;
+    }
+    .staff-count.staff-count-excluded {
+      background: #f6e2e0;
+      color: #963c30;
+    }
+    .staff-counts {
+      grid-column: 2 / -1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .admin .staff-role {
+      background: #f0d994;
+      color: #573900;
+    }
+    .planner {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      padding: 12px;
+      min-width: 720px;
+    }
+    .day-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      min-height: 74px;
+      background: #fff;
+      display: grid;
+      grid-template-columns: 118px minmax(260px, 1fr) minmax(250px, 360px);
+      align-items: stretch;
+    }
+    .day-card.weekend, .day-card.holiday {
+      background: #f8f9fb;
+    }
+    .day-card.drop-hover {
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 2px rgba(23, 105, 170, .18);
+    }
+    .day-head {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px;
+      border-right: 1px solid #e6ebf1;
+    }
+    .day-title {
+      font-weight: 800;
+      font-size: 13px;
+    }
+    .day-badge {
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .notes {
+      padding: 10px 12px;
+      min-height: 72px;
+      color: #3c4653;
+      font-size: 12px;
+      line-height: 1.45;
+      border-right: 1px solid #e6ebf1;
+    }
+    .notes:empty::before {
+      content: "교육활동 없음";
+      color: #a0a8b3;
+    }
+    .dropzone {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      padding: 10px;
+      min-height: 72px;
+      cursor: pointer;
+    }
+    .slot-drop {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 34px;
+      border: 1px dashed #cbd5df;
+      border-radius: 6px;
+      padding: 5px;
+      background: #fff;
+    }
+    .slot-drop.drop-hover {
+      border-color: var(--accent);
+      background: #eef6fd;
+    }
+    .slot-empty {
+      color: #9aa4b1;
+      font-size: 12px;
+    }
+    .teacher-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 100%;
+      border: 1px solid #bfd4e6;
+      background: #eef6fd;
+      color: #0d416d;
+      border-radius: 999px;
+      padding: 5px 7px 5px 9px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .teacher-chip.pinned {
+      border-color: #1b7f46;
+      background: #eaf7ef;
+      color: #105b30;
+      box-shadow: inset 0 0 0 1px rgba(27, 127, 70, .18);
+    }
+    .slot-label {
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .pin-label {
+      border-radius: 999px;
+      background: rgba(27, 127, 70, .14);
+      color: #105b30;
+      font-size: 10px;
+      font-weight: 900;
+      padding: 2px 5px;
+    }
+    .teacher-chip.admin {
+      border-color: #d8bf78;
+      background: #fff3c7;
+      color: #573900;
+    }
+    .remove-chip {
+      width: 18px;
+      height: 18px;
+      min-width: 18px;
+      border: 0;
+      border-radius: 50%;
+      padding: 0;
+      margin: 0;
+      background: rgba(0, 0, 0, .13);
+      color: inherit;
+      font-size: 14px;
+      line-height: 18px;
+      cursor: pointer;
+    }
+    .summary-panel {
+      margin-top: 14px;
+      padding: 0;
+    }
+    .summary-panel h2 { margin-top: 14px; }
+    .summary-app {
+      padding: 12px;
+    }
+    .summary-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(120px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .stat-card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      background: #fbfcfe;
+    }
+    .stat-label {
+      color: var(--muted);
+      font-size: 11px;
+      margin-bottom: 5px;
+    }
+    .stat-value {
+      font-size: 18px;
+      font-weight: 900;
+    }
+    .summary-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 8px;
+    }
+    .summary-card {
+      border: 1px solid #dce3eb;
+      border-radius: 8px;
+      padding: 10px;
+      background: #fff;
+      min-width: 0;
+    }
+    .summary-card.next {
+      border-color: var(--accent);
+      background: #eef6fd;
+    }
+    .summary-card.admin {
+      border-color: #d8bf78;
+      background: #fffaf0;
+    }
+    .summary-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .summary-person {
+      font-weight: 900;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .summary-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 7px;
+    }
+    .mini-pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      background: #eef1f5;
+      color: #2f3b4a;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .summary-days {
+      color: #394554;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .summary-empty {
+      color: #9aa4b1;
+    }
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .toolbar-row button {
+      width: auto;
+      margin: 0;
+      padding: 8px 10px;
+    }
+    .download-menu {
+      position: relative;
+    }
+    .download-menu summary {
+      list-style: none;
+      border: 1px solid var(--accent-dark);
+      border-radius: 6px;
+      padding: 8px 10px;
+      background: #fff;
+      color: var(--accent-dark);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .download-menu summary::-webkit-details-marker { display: none; }
+    .download-menu[open] summary {
+      background: #eef6fd;
+    }
+    .download-options {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      z-index: 20;
+      min-width: 190px;
+      display: grid;
+      gap: 4px;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, .16);
+    }
+    .download-options button {
+      width: 100%;
+      margin: 0;
+      padding: 8px 9px;
+      text-align: left;
+    }
+    dialog.tool-dialog {
+      width: min(920px, calc(100vw - 32px));
+      max-height: min(760px, calc(100vh - 32px));
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0;
+      color: var(--ink);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, .22);
+    }
+    dialog.tool-dialog::backdrop {
+      background: rgba(15, 30, 45, .35);
+    }
+    .dialog-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+    .dialog-body {
+      padding: 16px;
+      overflow: auto;
+      max-height: calc(100vh - 150px);
+    }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+    .dialog-actions button {
+      width: auto;
+      margin: 0;
+    }
+    .dialog-actions-top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfe;
+    }
+    .dialog-actions-top button {
+      width: auto;
+      margin: 0;
+      padding: 8px 10px;
+    }
+    .dialog-close-btn {
+      width: auto;
+      margin: 0;
+      padding: 3px 10px;
+      font-size: 11px;
+      border-radius: 999px;
+    }
+    .danger-toggle {
+      border-color: var(--danger) !important;
+      color: var(--danger) !important;
+      background: #fdeceb !important;
+    }
+    .app-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%) translateY(12px);
+      background: rgba(22, 22, 22, .92);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s ease, transform .2s ease;
+      z-index: 999;
+    }
+    .app-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+    .date-check-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .date-check {
+      display: grid;
+      gap: 7px;
+      border: 1px solid #dce3eb;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 12px;
+      background: #fff;
+    }
+    .date-check-title {
+      font-weight: 800;
+    }
+    .date-check-slots {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .date-check-slots label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin: 0;
+      border: 1px solid #e1e7ef;
+      border-radius: 999px;
+      padding: 4px 7px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #fbfcfe;
+    }
+    .manual-summary {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .activity-form {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .activity-form .wide {
+      grid-column: 1 / -1;
+    }
+    .manual-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .manual-item {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+      align-items: center;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 9px;
+      background: #fff;
+      font-size: 12px;
+    }
+    .swap-dashboard {
+      margin-top: 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      padding: 10px;
+    }
+    .swap-dashboard-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .swap-dashboard h2 {
+      margin: 0;
+      font-size: 13px;
+    }
+    .swap-dashboard button {
+      width: auto;
+      margin: 0;
+      padding: 5px 7px;
+      font-size: 11px;
+    }
+    .swap-history-list {
+      display: grid;
+      gap: 7px;
+      max-height: 180px;
+      overflow: auto;
+    }
+    .swap-history-item {
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 11px;
+      line-height: 1.45;
+      background: #fbfcfe;
+    }
+    .swap-history-meta {
+      color: var(--muted);
+      margin-top: 3px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 9px;
+      color: var(--muted);
+      background: #fff;
+      font-size: 12px;
+    }
+    @page { size: A4 portrait; margin: 14mm; }
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+      body { overflow: auto; }
+      .app { height: auto; overflow: visible; }
+      main { overflow: visible; }
+      aside { border-right: 0; border-bottom: 1px solid var(--line); }
+      .workspace { grid-template-columns: 1fr; overflow-x: auto; }
+      .roster-panel { position: static; max-height: none; }
+      .staff-list { max-height: 260px; }
+      .summary-stats { grid-template-columns: 1fr 1fr; }
+    }
+    @media print {
+      aside { display: none; }
+      .no-print { display: none; }
+      .app { display: block; }
+      main { padding: 0; }
+      .preview-shell { max-width: none; }
+      .meta { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <h1>휴가 중 교육활동 계획 생성툴</h1>
+
+      <label for="xlsxFile">수합 엑셀 파일</label>
+      <input id="xlsxFile" type="file" accept=".xlsx">
+
+      <label for="staffFile">교직원명렬 HWPX 파일</label>
+      <input id="staffFile" type="file" accept=".hwpx">
+
+      <label for="vacationType">휴가 구분</label>
+      <select id="vacationType">
+        <option value="summer">여름방학</option>
+        <option value="winter">겨울방학</option>
+        <option value="endterm">학기말방학</option>
+        <option value="winter_endterm">겨울+학기말방학</option>
+      </select>
+
+      <div class="row">
+        <div>
+          <label for="vacationStart">휴가 시작일</label>
+          <input id="vacationStart" type="date" value="2026-07-21">
+        </div>
+        <div>
+          <label for="vacationEnd">휴가 종료일</label>
+          <input id="vacationEnd" type="date" value="2026-08-17">
+        </div>
+      </div>
+
+      <label for="holidays">공휴일</label>
+      <textarea id="holidays" placeholder="예: 2026-08-15 광복절&#10;8.17. 임시공휴일"></textarea>
+
+      <div class="row">
+        <div>
+          <label for="startNo">시작 순번</label>
+          <input id="startNo" type="number" min="1" value="3">
+        </div>
+        <div>
+          <label for="teachersPerDay">하루 인원</label>
+          <select id="teachersPerDay">
+            <option value="1">1명</option>
+            <option value="2">2명(오전, 오후)</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="check">
+        <input id="includeAdmin" type="checkbox">
+        교장/교감도 순번에 포함
+      </label>
+      <label class="check">
+        <input id="continueFromPrevious" type="checkbox" checked>
+        이전 휴가 다음 순번에서 이어서 생성
+      </label>
+
+      <button id="generateBtn">계획서 생성</button>
+      <button id="printBtn" class="secondary" disabled>인쇄 / PDF 저장</button>
+
+      <div id="status" class="status">수합 엑셀과 교직원명렬 HWPX를 선택하세요.</div>
+      <section class="swap-dashboard no-print">
+        <div class="swap-dashboard-head">
+          <h2>맞교환 내역</h2>
+          <button id="clearSwapHistoryBtn" class="secondary" type="button">비우기</button>
+        </div>
+        <div id="swapHistoryList" class="swap-history-list"></div>
+      </section>
+    </aside>
+
+    <main>
+      <div id="preview" class="preview-shell">
+        <div class="empty">생성된 계획서가 여기에 표시됩니다.</div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
+
+    const $ = (id) => document.getElementById(id);
+    const dec = new TextDecoder("utf-8");
+    const SETTINGS_KEY = "vacationPlanSettings";
+    const MANUAL_UNAVAILABLE_KEY = "vacationPlanManualUnavailable";
+    const SEMESTER_EXCLUSION_KEY = "vacationPlanSemesterExclusion";
+    const PINNED_ASSIGNMENTS_KEY = "vacationPlanPinnedAssignments";
+    const ASSIGNMENTS_SNAPSHOT_KEY = "vacationPlanAssignmentsSnapshot";
+    const VACATION_RECORDS_KEY = "vacationPlanRecords";
+    const INPUT_CACHE_KEY = "vacationPlanInputCache";
+    const MANUAL_ACTIVITIES_KEY = "vacationPlanManualActivities";
+    const VACATION_DATE_SETTINGS_KEY = "vacationPlanDateSettings";
+    const SWAP_HISTORY_KEY = "vacationPlanSwapHistory";
+    const RESTORE_AUTOGEN_KEY = "vacationPlanRestoreAutoGenerate";
+    const VACATION_LABELS = {
+      summer: "여름방학",
+      winter: "겨울방학",
+      endterm: "학기말방학",
+      winter_endterm: "겨울+학기말방학"
+    };
+
+    function vacationShortLabel(type) {
+      return (VACATION_LABELS[type] || type || "").replace("방학", "");
+    }
+
+    let latestDocumentHtml = "";
+    let latestTableHtml = "";
+    let latestSummaryHtml = "";
+    let latestState = null;
+    let selectedStaffName = "";
+
+    function setStatus(message, error = false) {
+      $("status").textContent = message;
+      $("status").classList.toggle("error", error);
+    }
+
+    function readJsonStorage(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function writeJsonStorage(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+      }
+    }
+
+    function loadSavedSettings() {
+      const saved = readJsonStorage(SETTINGS_KEY, {});
+      if (saved.vacationType) $("vacationType").value = saved.vacationType;
+      if (saved.vacationStart) $("vacationStart").value = saved.vacationStart;
+      if (saved.vacationEnd) $("vacationEnd").value = saved.vacationEnd;
+      if (saved.holidays !== undefined) $("holidays").value = saved.holidays;
+      if (saved.startNo) $("startNo").value = saved.startNo;
+      if (saved.teachersPerDay) $("teachersPerDay").value = saved.teachersPerDay;
+      $("includeAdmin").checked = Boolean(saved.includeAdmin);
+      $("continueFromPrevious").checked = saved.continueFromPrevious !== false;
+      applyVacationDateSettings($("vacationType").value);
+    }
+
+    function saveSettings() {
+      writeJsonStorage(SETTINGS_KEY, {
+        vacationType: $("vacationType").value,
+        vacationStart: $("vacationStart").value,
+        vacationEnd: $("vacationEnd").value,
+        holidays: $("holidays").value,
+        startNo: $("startNo").value,
+        teachersPerDay: $("teachersPerDay").value,
+        includeAdmin: $("includeAdmin").checked,
+        continueFromPrevious: $("continueFromPrevious").checked
+      });
+      saveCurrentVacationDateSettings();
+    }
+
+    function loadInputCache() {
+      return readJsonStorage(INPUT_CACHE_KEY, {});
+    }
+
+    function saveInputCache(cache) {
+      writeJsonStorage(INPUT_CACHE_KEY, {
+        ...cache,
+        savedAt: new Date().toISOString()
+      });
+    }
+
+    function loadVacationDateSettings() {
+      return readJsonStorage(VACATION_DATE_SETTINGS_KEY, {});
+    }
+
+    function saveCurrentVacationDateSettings() {
+      const type = $("vacationType").value;
+      const settings = loadVacationDateSettings();
+      settings[type] = {
+        vacationStart: $("vacationStart").value,
+        vacationEnd: $("vacationEnd").value,
+        holidays: $("holidays").value
+      };
+      writeJsonStorage(VACATION_DATE_SETTINGS_KEY, settings);
+    }
+
+    function applyVacationDateSettings(type) {
+      const settings = loadVacationDateSettings()[type];
+      if (!settings) return;
+      if (settings.vacationStart) $("vacationStart").value = settings.vacationStart;
+      if (settings.vacationEnd) $("vacationEnd").value = settings.vacationEnd;
+      if (settings.holidays !== undefined) $("holidays").value = settings.holidays;
+    }
+
+    function loadManualActivities(type = $("vacationType").value) {
+      const raw = readJsonStorage(MANUAL_ACTIVITIES_KEY, {});
+      return Array.isArray(raw[type]) ? raw[type] : [];
+    }
+
+    function saveManualActivities(type, activities) {
+      const raw = readJsonStorage(MANUAL_ACTIVITIES_KEY, {});
+      raw[type] = activities;
+      writeJsonStorage(MANUAL_ACTIVITIES_KEY, raw);
+    }
+
+    function buildManualActivities(type, baseYear) {
+      return loadManualActivities(type).map((item) => {
+        const [start, end] = parsePeriod(item.period, baseYear);
+        return {
+          title: norm(item.title),
+          participants: norm(item.participants),
+          period: norm(item.period),
+          place: norm(item.place),
+          owner: norm(item.owner),
+          start,
+          end,
+          manual: true
+        };
+      }).filter((item) => item.title);
+    }
+
+    function loadSwapHistory(type = $("vacationType").value) {
+      const raw = readJsonStorage(SWAP_HISTORY_KEY, {});
+      return Array.isArray(raw[type]) ? raw[type] : [];
+    }
+
+    function saveSwapHistory(type, items) {
+      const raw = readJsonStorage(SWAP_HISTORY_KEY, {});
+      raw[type] = items;
+      writeJsonStorage(SWAP_HISTORY_KEY, raw);
+    }
+
+    function renderSwapHistory() {
+      const target = $("swapHistoryList");
+      if (!target) return;
+      const type = latestState?.vacationType || $("vacationType").value;
+      const items = loadSwapHistory(type);
+      target.innerHTML = items.length ? items.slice().reverse().map((item) => `
+        <article class="swap-history-item">
+          <b>${escapeHtml(item.personA)}</b> ${escapeHtml(item.slotA)} ↔ <b>${escapeHtml(item.personB)}</b> ${escapeHtml(item.slotB)}
+          <div class="swap-history-meta">${escapeHtml(VACATION_LABELS[type] || type)} · ${escapeHtml(item.savedAtText || "")}</div>
+        </article>
+      `).join("") : `<p class="hint">아직 맞교환 내역이 없습니다.</p>`;
+    }
+
+    function addSwapHistory(item) {
+      const type = latestState?.vacationType || $("vacationType").value;
+      const items = loadSwapHistory(type);
+      items.push(item);
+      saveSwapHistory(type, items);
+      renderSwapHistory();
+    }
+
+    function clearSwapHistory() {
+      const type = latestState?.vacationType || $("vacationType").value;
+      saveSwapHistory(type, []);
+      renderSwapHistory();
+    }
+
+    function cachedInputLabel(cache) {
+      const parts = [];
+      if (cache.xlsxRows) parts.push(`수합: ${cache.xlsxName || "저장 자료"}`);
+      if (cache.hwpxRows) parts.push(`명렬: ${cache.hwpxName || "저장 자료"}`);
+      return parts.join("\n");
+    }
+
+    function updateInitialStatusFromCache() {
+      const cache = loadInputCache();
+      const label = cachedInputLabel(cache);
+      if (label) setStatus(`브라우저에 저장된 기초 자료가 있습니다.\n${label}\n파일을 다시 선택하지 않고 계획서 생성을 누를 수 있습니다.`);
+    }
+
+    function loadManualUnavailable() {
+      const raw = readJsonStorage(MANUAL_UNAVAILABLE_KEY, {});
+      const map = new Map();
+      for (const [name, days] of Object.entries(raw)) {
+        const byDay = new Map();
+        if (Array.isArray(days)) {
+          for (const key of days) byDay.set(key, new Set(["all", "am", "pm"]));
+        } else if (days && typeof days === "object") {
+          for (const [key, slots] of Object.entries(days)) {
+            if (Array.isArray(slots)) byDay.set(key, new Set(slots));
+            else if (slots === true) byDay.set(key, new Set(["all", "am", "pm"]));
+          }
+        }
+        if (byDay.size) map.set(name, byDay);
+      }
+      return map;
+    }
+
+    function saveManualUnavailable(map) {
+      const raw = {};
+      for (const [name, byDay] of map.entries()) {
+        const days = {};
+        for (const [key, slots] of byDay.entries()) {
+          const values = [...slots].filter(Boolean).sort();
+          if (values.length) days[key] = values;
+        }
+        if (Object.keys(days).length) raw[name] = days;
+      }
+      writeJsonStorage(MANUAL_UNAVAILABLE_KEY, raw);
+    }
+
+    function loadSemesterExclusions(type) {
+      const raw = readJsonStorage(SEMESTER_EXCLUSION_KEY, {});
+      return new Set(Array.isArray(raw[type]) ? raw[type] : []);
+    }
+
+    function saveSemesterExclusions(type, namesSet) {
+      const raw = readJsonStorage(SEMESTER_EXCLUSION_KEY, {});
+      raw[type] = [...namesSet];
+      writeJsonStorage(SEMESTER_EXCLUSION_KEY, raw);
+    }
+
+    function buildSemesterExclusionUnavailable(namesSet, vacationStart, vacationEnd) {
+      const byName = new Map();
+      if (!namesSet || !namesSet.size) return byName;
+      const days = eachDay(vacationStart, vacationEnd).map(ymd);
+      for (const name of namesSet) {
+        const dayMap = new Map();
+        for (const key of days) dayMap.set(key, new Set(["all"]));
+        byName.set(name, dayMap);
+      }
+      return byName;
+    }
+
+    function pinnedStateToRaw(assignments, pinnedSlots) {
+      const raw = {};
+      for (const [key, slots] of (pinnedSlots || new Map()).entries()) {
+        const people = assignments.get(key) || [];
+        for (const slot of slots) {
+          const person = people[slot];
+          if (!personName(person)) continue;
+          if (!raw[key]) raw[key] = {};
+          raw[key][slot] = {
+            no: person.no,
+            role: person.role,
+            name: person.name,
+            subject: person.subject,
+            note: person.note
+          };
+        }
+      }
+      return raw;
+    }
+
+    function allSlotsAsPinned(assignments) {
+      return new Map([...assignments.entries()].map(([key, people]) => [
+        key,
+        new Set(people.map((person, index) => personName(person) ? index : null).filter((index) => index !== null))
+      ]));
+    }
+
+    function savePinnedAssignments() {
+      if (!latestState) return;
+      writeJsonStorage(PINNED_ASSIGNMENTS_KEY, pinnedStateToRaw(latestState.assignments, latestState.pinnedSlots));
+    }
+
+    function loadPinnedAssignments(staff, vacationStart, vacationEnd, teachersPerDay) {
+      const raw = readJsonStorage(PINNED_ASSIGNMENTS_KEY, {});
+      const validDays = new Set(eachDay(vacationStart, vacationEnd).map(ymd));
+      const assignments = new Map();
+      const pinnedSlots = new Map();
+      for (const [key, slots] of Object.entries(raw)) {
+        if (!validDays.has(key) || !slots || typeof slots !== "object") continue;
+        for (const [slotText, savedPerson] of Object.entries(slots)) {
+          const slot = Number(slotText);
+          if (!Number.isInteger(slot) || slot < 0 || slot >= teachersPerDay) continue;
+          const person = staff.find((item) => item.name === savedPerson?.name) || savedPerson;
+          if (!personName(person)) continue;
+          if (!assignments.has(key)) assignments.set(key, []);
+          if (!pinnedSlots.has(key)) pinnedSlots.set(key, new Set());
+          assignments.get(key)[slot] = { ...person };
+          pinnedSlots.get(key).add(slot);
+        }
+      }
+      return { assignments, pinnedSlots };
+    }
+
+    function saveAssignmentsSnapshot() {
+      if (!latestState) return;
+      writeJsonStorage(ASSIGNMENTS_SNAPSHOT_KEY, pinnedStateToRaw(latestState.assignments, allSlotsAsPinned(latestState.assignments)));
+    }
+
+    function loadAssignmentsSnapshot(staff, vacationStart, vacationEnd, teachersPerDay) {
+      const raw = readJsonStorage(ASSIGNMENTS_SNAPSHOT_KEY, {});
+      const validDays = new Set(eachDay(vacationStart, vacationEnd).map(ymd));
+      const assignments = new Map();
+      for (const [key, slots] of Object.entries(raw)) {
+        if (!validDays.has(key) || !slots || typeof slots !== "object") continue;
+        for (const [slotText, savedPerson] of Object.entries(slots)) {
+          const slot = Number(slotText);
+          if (!Number.isInteger(slot) || slot < 0 || slot >= teachersPerDay) continue;
+          const person = staff.find((item) => item.name === savedPerson?.name) || savedPerson;
+          if (!personName(person)) continue;
+          if (!assignments.has(key)) assignments.set(key, []);
+          assignments.get(key)[slot] = { ...person };
+        }
+      }
+      return assignments;
+    }
+
+    function previousVacationTypes(type) {
+      if (type === "winter") return ["summer"];
+      if (type === "endterm") return ["winter", "winter_endterm", "summer"];
+      if (type === "winter_endterm") return ["summer"];
+      return [];
+    }
+
+    function loadVacationRecords() {
+      return readJsonStorage(VACATION_RECORDS_KEY, {});
+    }
+
+    function findPreviousVacationRecord(type) {
+      const records = loadVacationRecords();
+      for (const previousType of previousVacationTypes(type)) {
+        if (records[previousType]?.nextNo) return records[previousType];
+      }
+      return null;
+    }
+
+    function currentVacationLabel() {
+      return VACATION_LABELS[$("vacationType").value] || "휴가";
+    }
+
+    function effectiveStartNo() {
+      if ($("continueFromPrevious").checked) {
+        const previous = findPreviousVacationRecord($("vacationType").value);
+        if (previous?.nextNo) return Number(previous.nextNo);
+      }
+      return Number($("startNo").value || 3);
+    }
+
+    function saveVacationRecord() {
+      if (!latestState) return null;
+      const type = latestState.vacationType || $("vacationType").value;
+      const records = loadVacationRecords();
+      records[type] = {
+        type,
+        label: VACATION_LABELS[type] || type,
+        savedAt: new Date().toISOString(),
+        start: ymd(latestState.vacationStart),
+        end: ymd(latestState.vacationEnd),
+        teachersPerDay: latestState.teachersPerDay,
+        nextNo: latestState.nextStaff?.no || null,
+        nextName: latestState.nextStaff?.name || "",
+        assignments: pinnedStateToRaw(latestState.assignments, allSlotsAsPinned(latestState.assignments)),
+        pinnedAssignments: pinnedStateToRaw(latestState.assignments, latestState.pinnedSlots)
+      };
+      writeJsonStorage(VACATION_RECORDS_KEY, records);
+      return records[type];
+    }
+
+    function countsFromRawAssignments(rawAssignments) {
+      const counts = new Map();
+      for (const slots of Object.values(rawAssignments || {})) {
+        if (!slots || typeof slots !== "object") continue;
+        for (const person of Object.values(slots)) {
+          const name = personName(person);
+          if (!name) continue;
+          counts.set(name, (counts.get(name) || 0) + 1);
+        }
+      }
+      return counts;
+    }
+
+    function vacationCountsByName(staff, currentAssignments = null, currentType = "") {
+      const byName = new Map(staff.map((person) => [person.name, new Map()]));
+      const records = loadVacationRecords();
+      for (const [type, record] of Object.entries(records)) {
+        if (type === currentType) continue;
+        const counts = countsFromRawAssignments(record.assignments);
+        for (const [name, count] of counts.entries()) {
+          if (!byName.has(name)) continue;
+          byName.get(name).set(type, count);
+        }
+      }
+      if (currentAssignments && currentType) {
+        const currentCounts = countsFromAssignments(staff, currentAssignments);
+        for (const [name, count] of currentCounts.entries()) {
+          if (count > 0) byName.get(name)?.set(currentType, count);
+        }
+      }
+      return byName;
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[char]));
+    }
+
+    function escapeAttr(value) {
+      return escapeHtml(value).replace(/`/g, "&#96;");
+    }
+
+    function norm(value) {
+      return String(value ?? "").replace(/\u00ad/g, "").trim();
+    }
+
+    function readU16(view, offset) { return view.getUint16(offset, true); }
+    function readU32(view, offset) { return view.getUint32(offset, true); }
+
+    async function unzipEntries(file) {
+      const buffer = await file.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      const view = new DataView(buffer);
+      let eocd = -1;
+      for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 66000); i--) {
+        if (readU32(view, i) === 0x06054b50) {
+          eocd = i;
+          break;
+        }
+      }
+      if (eocd < 0) throw new Error(`${file.name}: ZIP 끝 정보를 찾지 못했습니다.`);
+
+      const total = readU16(view, eocd + 10);
+      let cdOffset = readU32(view, eocd + 16);
+      const entries = new Map();
+
+      for (let i = 0; i < total; i++) {
+        if (readU32(view, cdOffset) !== 0x02014b50) throw new Error(`${file.name}: ZIP 중앙 디렉터리를 읽지 못했습니다.`);
+        const method = readU16(view, cdOffset + 10);
+        const compSize = readU32(view, cdOffset + 20);
+        const nameLen = readU16(view, cdOffset + 28);
+        const extraLen = readU16(view, cdOffset + 30);
+        const commentLen = readU16(view, cdOffset + 32);
+        const localOffset = readU32(view, cdOffset + 42);
+        const name = dec.decode(bytes.slice(cdOffset + 46, cdOffset + 46 + nameLen));
+
+        const localNameLen = readU16(view, localOffset + 26);
+        const localExtraLen = readU16(view, localOffset + 28);
+        const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+        entries.set(name, { method, data: bytes.slice(dataStart, dataStart + compSize) });
+        cdOffset += 46 + nameLen + extraLen + commentLen;
+      }
+
+      async function inflate(entry) {
+        if (!entry) return null;
+        if (entry.method === 0) return entry.data;
+        if (entry.method !== 8) throw new Error("지원하지 않는 ZIP 압축 방식입니다.");
+        if (!("DecompressionStream" in window)) throw new Error("이 브라우저는 압축 해제를 지원하지 않습니다. 최신 Chrome/Edge에서 열어주세요.");
+        const stream = new Blob([entry.data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+        return new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+
+      return {
+        names: [...entries.keys()],
+        async text(name) {
+          const data = await inflate(entries.get(name));
+          if (!data) throw new Error(`${name} 파일을 ZIP 내부에서 찾지 못했습니다.`);
+          return dec.decode(data);
+        }
+      };
+    }
+
+    function parseXml(text) {
+      const xml = new DOMParser().parseFromString(text, "application/xml");
+      if (xml.querySelector("parsererror")) throw new Error("XML을 읽는 중 오류가 발생했습니다.");
+      return xml;
+    }
+
+    async function readHwpxRows(file) {
+      const zip = await unzipEntries(file);
+      const xml = parseXml(await zip.text("Contents/section0.xml"));
+      const rows = [];
+      for (const tr of [...xml.getElementsByTagName("*")].filter((el) => el.localName === "tr")) {
+        const row = [];
+        for (const tc of [...tr.children].filter((el) => el.localName === "tc")) {
+          const text = [...tc.getElementsByTagName("*")]
+            .filter((el) => el.localName === "t")
+            .map((el) => el.textContent || "")
+            .join("");
+          row.push(norm(text));
+        }
+        if (row.length) rows.push(row);
+      }
+      return rows;
+    }
+
+    function readStaff(rows, includeAdmin) {
+      const staff = [];
+      for (const row of rows) {
+        if (row.length < 5 || row[0] === "번") continue;
+        for (const offset of [0, 5]) {
+          const chunk = row.slice(offset, offset + 5);
+          if (chunk.length < 5 || !/^\d+$/.test(chunk[0]) || !chunk[2]) continue;
+          const role = chunk[1];
+          if (!includeAdmin && (role === "교장" || role === "교감")) continue;
+          staff.push({ no: Number(chunk[0]), role, name: chunk[2], subject: chunk[3], note: chunk[4] });
+        }
+      }
+      return staff.sort((a, b) => a.no - b.no);
+    }
+
+    function colIndex(cellRef) {
+      const letters = (cellRef.match(/[A-Z]+/) || ["A"])[0];
+      let index = 0;
+      for (const char of letters) index = index * 26 + char.charCodeAt(0) - 64;
+      return index - 1;
+    }
+
+    async function readXlsxRows(file) {
+      const zip = await unzipEntries(file);
+      const ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+      const shared = [];
+      if (zip.names.includes("xl/sharedStrings.xml")) {
+        const sharedXml = parseXml(await zip.text("xl/sharedStrings.xml"));
+        for (const si of sharedXml.getElementsByTagNameNS(ns, "si")) {
+          shared.push([...si.getElementsByTagNameNS(ns, "t")].map((t) => t.textContent || "").join(""));
+        }
+      }
+
+      const workbook = parseXml(await zip.text("xl/workbook.xml"));
+      const rels = parseXml(await zip.text("xl/_rels/workbook.xml.rels"));
+      const firstSheet = workbook.getElementsByTagNameNS(ns, "sheet")[0];
+      const rid = firstSheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id");
+      let target = "";
+      for (const rel of rels.getElementsByTagName("Relationship")) {
+        if (rel.getAttribute("Id") === rid) target = rel.getAttribute("Target");
+      }
+      const sheetPath = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
+      const sheet = parseXml(await zip.text(sheetPath));
+      const rows = [];
+
+      for (const rowEl of sheet.getElementsByTagNameNS(ns, "row")) {
+        const values = [];
+        for (const cell of rowEl.getElementsByTagNameNS(ns, "c")) {
+          const col = colIndex(cell.getAttribute("r") || "A1");
+          const type = cell.getAttribute("t");
+          const valueEl = cell.getElementsByTagNameNS(ns, "v")[0];
+          let value = "";
+          if (type === "s" && valueEl) value = shared[Number(valueEl.textContent || 0)] || "";
+          else if (type === "inlineStr") value = [...cell.getElementsByTagNameNS(ns, "t")].map((t) => t.textContent || "").join("");
+          else if (valueEl) value = valueEl.textContent || "";
+          values[col] = norm(value);
+        }
+        const dense = [];
+        for (let i = 0; i < values.length; i++) dense.push(values[i] || "");
+        rows.push(dense);
+      }
+      return rows;
+    }
+
+    function parseInputDate(value) {
+      const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return null;
+      return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+
+    function sameDay(a, b) {
+      return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    }
+
+    function parsePeriod(text, baseYear) {
+      const hits = [...String(text).matchAll(/(\d{1,2})\s*[.]\s*(\d{1,2})/g)];
+      if (!hits.length) return [null, null];
+      const first = new Date(baseYear, Number(hits[0][1]) - 1, Number(hits[0][2]));
+      const lastHit = hits[hits.length - 1];
+      const last = new Date(baseYear, Number(lastHit[1]) - 1, Number(lastHit[2]));
+      if (last < first) last.setFullYear(baseYear + 1);
+      return [first, last];
+    }
+
+    function ymd(day) {
+      return `${day.getFullYear()}-${day.getMonth() + 1}-${day.getDate()}`;
+    }
+
+    function eachDay(start, end) {
+      const days = [];
+      const cur = new Date(start);
+      while (cur <= end) {
+        days.push(new Date(cur));
+        cur.setDate(cur.getDate() + 1);
+      }
+      return days;
+    }
+
+    function parseHolidays(text, baseYear) {
+      const holidays = new Map();
+      for (const rawLine of String(text || "").split(/\r?\n/)) {
+        const line = norm(rawLine);
+        if (!line) continue;
+        let day = null;
+        let name = "";
+        const iso = line.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(.*)$/);
+        const dotWithYear = line.match(/^(\d{4})[.]\s*(\d{1,2})[.]\s*(\d{1,2})[.]?(.*)$/);
+        const dot = line.match(/^(\d{1,2})\s*(?:[./]|월)\s*(\d{1,2})\s*[.일]?(.*)$/);
+        if (iso) {
+          day = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+          name = norm(iso[4]);
+        } else if (dotWithYear) {
+          day = new Date(Number(dotWithYear[1]), Number(dotWithYear[2]) - 1, Number(dotWithYear[3]));
+          name = norm(dotWithYear[4]);
+        } else if (dot) {
+          day = new Date(baseYear, Number(dot[1]) - 1, Number(dot[2]));
+          name = norm(dot[3]);
+        }
+        if (day) holidays.set(ymd(day), name || "공휴일");
+      }
+      return holidays;
+    }
+
+    function splitSections(rows, baseYear) {
+      const activities = [];
+      const unavailable = [];
+      let section = "";
+      let lastNames = "";
+
+      for (const row of rows) {
+        const padded = [...row, "", "", "", "", "", "", ""];
+        const joined = padded.join(" ");
+        const firstCell = norm(padded[0]);
+        if (firstCell.startsWith("1.") && joined.includes("휴가 중 부서별")) {
+          section = "activity";
+          continue;
+        }
+        if (firstCell.startsWith("2.") && joined.includes("각종 연수")) {
+          section = "training";
+          lastNames = "";
+          continue;
+        }
+        if (firstCell.startsWith("3.") && joined.includes("국외자율연수")) {
+          section = "leave";
+          lastNames = "";
+          continue;
+        }
+
+        if (section === "activity") {
+          const [title, participants, period, place, owner] = padded.slice(1, 6).map(norm);
+          if (!title || title === "교육활동내용" || title === "여름방학 ○○캠프") continue;
+          const [start, end] = parsePeriod(period, baseYear);
+          activities.push({ title, participants, period, place, owner, start, end });
+        } else if (section === "training") {
+          let [namesText, reason, period] = padded.slice(1, 4).map(norm);
+          if (namesText) lastNames = namesText;
+          else namesText = lastNames;
+          if (["이름", "김○○", "이○○"].includes(namesText) || !period) continue;
+          const [start, end] = parsePeriod(period, baseYear);
+          unavailable.push({ namesText, reason, period, start, end });
+        } else if (section === "leave") {
+          let [namesText, reason, period] = padded.slice(1, 4).map(norm);
+          if (!namesText && padded[0]) namesText = norm(padded[0]);
+          if (["이름", "박○○", "최○○"].includes(namesText) || !period) continue;
+          const [start, end] = parsePeriod(period, baseYear);
+          unavailable.push({ namesText, reason, period, start, end });
+        }
+      }
+      return { activities, unavailable };
+    }
+
+    function expandNames(text, staffNames) {
+      const found = staffNames.filter((name) => name && text.includes(name));
+      if (found.length) return found.sort((a, b) => text.indexOf(a) - text.indexOf(b));
+      return text.split(/[,，/\s]+/).filter((part) => part.length >= 2);
+    }
+
+    function buildUnavailableByDay(unavailable, staffNames, vacationStart, vacationEnd) {
+      const byDay = new Map();
+      for (const item of unavailable) {
+        if (!item.start || !item.end) continue;
+        const names = expandNames(item.namesText, staffNames);
+        const start = item.start > vacationStart ? item.start : vacationStart;
+        const end = item.end < vacationEnd ? item.end : vacationEnd;
+        for (const day of eachDay(start, end)) {
+          const key = ymd(day);
+          if (!byDay.has(key)) byDay.set(key, new Map());
+          names.forEach((name) => {
+            if (!byDay.get(key).has(name)) byDay.get(key).set(name, new Set());
+            ["all", "am", "pm"].forEach((slot) => byDay.get(key).get(name).add(slot));
+          });
+        }
+      }
+      return byDay;
+    }
+
+    function cloneUnavailableByDay(source) {
+      const cloned = new Map();
+      for (const [key, names] of source.entries()) {
+        const byName = new Map();
+        if (names instanceof Set) {
+          for (const name of names) byName.set(name, new Set(["all", "am", "pm"]));
+        } else {
+          for (const [name, slots] of names.entries()) byName.set(name, new Set(slots));
+        }
+        cloned.set(key, byName);
+      }
+      return cloned;
+    }
+
+    function mergeUnavailableByDay(sourceByDay, manualByName, vacationStart, vacationEnd) {
+      const merged = cloneUnavailableByDay(sourceByDay);
+      const validDays = new Set(eachDay(vacationStart, vacationEnd).map(ymd));
+      for (const [name, days] of manualByName.entries()) {
+        for (const [key, slots] of days.entries()) {
+          if (!validDays.has(key)) continue;
+          if (!merged.has(key)) merged.set(key, new Map());
+          // 수동 설정이 파일에서 파싱된 근무 제외일보다 우선하도록, 병합(합집합)이 아니라 해당 일자를 그대로 대체한다.
+          merged.get(key).set(name, new Set(slots));
+        }
+      }
+      return merged;
+    }
+
+    function overrideUnavailableByName(sourceByName, manualByName) {
+      const merged = new Map();
+      for (const [name, days] of sourceByName.entries()) {
+        merged.set(name, new Map([...days.entries()].map(([key, slots]) => [key, new Set(slots)])));
+      }
+      for (const [name, days] of manualByName.entries()) {
+        if (!merged.has(name)) merged.set(name, new Map());
+        const nameDays = merged.get(name);
+        for (const [key, slots] of days.entries()) nameDays.set(key, new Set(slots));
+      }
+      return merged;
+    }
+
+    function normalizeManualUnavailable(manualByName, staff, vacationStart, vacationEnd) {
+      const staffNames = new Set(staff.map((person) => person.name));
+      const validDays = new Set(eachDay(vacationStart, vacationEnd).map(ymd));
+      const normalized = new Map();
+      for (const [name, days] of manualByName.entries()) {
+        if (!staffNames.has(name)) continue;
+        const filtered = new Map();
+        for (const [key, slots] of days.entries()) {
+          if (!validDays.has(key)) continue;
+          const validSlots = new Set([...slots].filter((slot) => slot === "all" || slot === "am" || slot === "pm"));
+          if (validSlots.size) filtered.set(key, validSlots);
+        }
+        if (filtered.size) normalized.set(name, filtered);
+      }
+      return normalized;
+    }
+
+    function unavailableByDayToByName(unavailableByDay) {
+      const byName = new Map();
+      for (const [key, names] of unavailableByDay.entries()) {
+        for (const [name, slots] of names.entries()) {
+          if (!byName.has(name)) byName.set(name, new Map());
+          if (!byName.get(name).has(key)) byName.get(name).set(key, new Set());
+          slots.forEach((slot) => byName.get(name).get(key).add(slot));
+        }
+      }
+      return byName;
+    }
+
+    function mergeUnavailableByName(...maps) {
+      const merged = new Map();
+      for (const map of maps) {
+        for (const [name, days] of map.entries()) {
+          if (!merged.has(name)) merged.set(name, new Map());
+          for (const [key, slots] of days.entries()) {
+            if (!merged.get(name).has(key)) merged.get(name).set(key, new Set());
+            slots.forEach((slot) => merged.get(name).get(key).add(slot));
+          }
+        }
+      }
+      return merged;
+    }
+
+    function slotKeyForIndex(index, teachersPerDay) {
+      if (Number(teachersPerDay) !== 2) return "all";
+      if (Number(index) === 0) return "am";
+      if (Number(index) === 1) return "pm";
+      return `extra-${index}`;
+    }
+
+    function isUnavailableForSlot(unavailableByDay, key, name, slotKey = "all") {
+      const slots = unavailableByDay.get(key)?.get(name);
+      if (!slots?.size) return false;
+      if (slotKey === "all") return slots.size > 0;
+      return slots.has("all") || slots.has(slotKey);
+    }
+
+    function unavailableNamesForDay(unavailableByDay, key) {
+      return [...(unavailableByDay.get(key)?.keys() || [])];
+    }
+
+    function formatUnavailableSlots(slots, teachersPerDay) {
+      if (!slots?.size) return "";
+      if (Number(teachersPerDay) === 2) {
+        const labels = [];
+        if (slots.has("all") || slots.has("am")) labels.push("오전");
+        if (slots.has("all") || slots.has("pm")) labels.push("오후");
+        return labels.join("/");
+      }
+      return "종일";
+    }
+
+    function rebuildUnavailableState() {
+      if (!latestState) return;
+      const semesterOverlay = buildSemesterExclusionUnavailable(
+        latestState.semesterExcludedNames,
+        latestState.vacationStart,
+        latestState.vacationEnd
+      );
+      const effectiveManual = mergeUnavailableByName(latestState.manualUnavailableByName, semesterOverlay);
+      latestState.unavailableByDay = mergeUnavailableByDay(
+        latestState.sourceUnavailableByDay,
+        effectiveManual,
+        latestState.vacationStart,
+        latestState.vacationEnd
+      );
+    }
+
+    function removeUnavailableAssignments() {
+      if (!latestState) return;
+      for (const [key, people] of latestState.assignments.entries()) {
+        latestState.assignments.set(key, people.map((person, index) => {
+          const name = personName(person);
+          if (!name || !isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(index, latestState.teachersPerDay))) return person;
+          latestState.pinnedSlots.get(key)?.delete(index);
+          return null;
+        }));
+      }
+    }
+
+    function activityNotesByDay(activities, vacationStart, vacationEnd, holidays) {
+      const notes = new Map();
+      for (const act of activities) {
+        if (!act.start || !act.end) continue;
+        const start = act.start > vacationStart ? act.start : vacationStart;
+        const end = act.end < vacationEnd ? act.end : vacationEnd;
+        if (start > end) continue;
+        const endMd = `${end.getMonth() + 1}.${end.getDate()}.`;
+        const add = (day, text) => {
+          const key = ymd(day);
+          if (!notes.has(key)) notes.set(key, []);
+          notes.get(key).push(text);
+        };
+        if (ymd(start) === ymd(end)) add(start, `․ ${act.title}`);
+        else {
+          add(start, `․ ${act.title}(~${endMd}) 시작일`);
+          add(end, `․ ${act.title}(~${endMd}) 종료일`);
+        }
+      }
+      for (const [key, name] of holidays.entries()) {
+        if (!notes.has(key)) notes.set(key, []);
+        notes.get(key).push(`․ ${name}`);
+      }
+      return notes;
+    }
+
+    function rotateTeachers(staff, unavailableByDay, startNo, teachersPerDay, vacationStart, vacationEnd, holidays) {
+      const assignments = new Map();
+      const counts = new Map(staff.map((person) => [person.name, 0]));
+      let nextIndex = 0;
+      if (!staff.length) return { assignments, counts, nextStaff: null };
+      let pointer = Math.max(0, staff.findIndex((person) => person.no >= startNo));
+      if (pointer < 0) pointer = 0;
+
+      for (const day of eachDay(vacationStart, vacationEnd)) {
+        const key = ymd(day);
+        if (day.getDay() === 0 || day.getDay() === 6 || holidays.has(key)) {
+          assignments.set(key, []);
+          continue;
+        }
+        const selected = [];
+        let tried = 0;
+        while (selected.length < teachersPerDay && tried < staff.length * 2) {
+          const person = staff[pointer % staff.length];
+          pointer += 1;
+          tried += 1;
+          if (isUnavailableForSlot(unavailableByDay, key, person.name, slotKeyForIndex(selected.length, teachersPerDay))) continue;
+          if (selected.some((item) => item.name === person.name)) continue;
+          selected.push(person);
+          counts.set(person.name, (counts.get(person.name) || 0) + 1);
+        }
+        assignments.set(key, selected);
+      }
+      nextIndex = pointer % staff.length;
+      return { assignments, counts, nextStaff: staff[nextIndex] || null };
+    }
+
+    function emptyAssignments(vacationStart, vacationEnd, teachersPerDay) {
+      const assignments = new Map();
+      for (const day of eachDay(vacationStart, vacationEnd)) {
+        assignments.set(ymd(day), Array(Number(teachersPerDay) || 1).fill(null));
+      }
+      return assignments;
+    }
+
+    function regenerateTeachers(staff, unavailableByDay, startNo, teachersPerDay, vacationStart, vacationEnd, holidays, currentAssignments, pinnedSlots) {
+      const assignments = new Map();
+      if (!staff.length) return { assignments, counts: new Map(), nextStaff: null };
+      const startIndex = Math.max(0, staff.findIndex((person) => person.no >= startNo));
+      // 근무 제외로 건너뛴 사람은 대기열 맨 앞자리를 유지해, 다음 근무 가능일에 순번이 그대로 돌아오게 한다.
+      const queue = [...staff.slice(startIndex), ...staff.slice(0, startIndex)];
+
+      for (const day of eachDay(vacationStart, vacationEnd)) {
+        const key = ymd(day);
+        const oldPeople = currentAssignments.get(key) || [];
+        const fixedSlots = pinnedSlots.get(key) || new Set();
+        const slotCount = Math.max(teachersPerDay, oldPeople.length);
+        const people = Array(slotCount).fill(null);
+
+        for (const index of fixedSlots) {
+          if (!oldPeople[index]) continue;
+          const pinnedPerson = { ...oldPeople[index] };
+          people[index] = pinnedPerson;
+          // 고정 근무도 대기열 순번을 그대로 소진시켜, 한 바퀴를 돌기 전에 같은 사람이 두 번 근무하지 않게 한다.
+          const queueIndex = queue.findIndex((candidate) => candidate.name === pinnedPerson.name);
+          if (queueIndex !== -1) {
+            const [person] = queue.splice(queueIndex, 1);
+            queue.push(person);
+          }
+        }
+
+        const weekendOrHoliday = day.getDay() === 0 || day.getDay() === 6 || holidays.has(key);
+        if (!weekendOrHoliday) {
+          for (let slot = 0; slot < teachersPerDay; slot++) {
+            if (people[slot]) continue;
+            let candidateIndex = -1;
+            for (let i = 0; i < queue.length; i++) {
+              const candidate = queue[i];
+              if (isUnavailableForSlot(unavailableByDay, key, candidate.name, slotKeyForIndex(slot, teachersPerDay))) continue;
+              if (!isAdmin(candidate) && people.some((item) => personName(item) === candidate.name)) continue;
+              candidateIndex = i;
+              break;
+            }
+            if (candidateIndex === -1) continue;
+            const [person] = queue.splice(candidateIndex, 1);
+            queue.push(person);
+            people[slot] = { ...person };
+          }
+        }
+
+        while (people.length && !people[people.length - 1]) people.pop();
+        assignments.set(key, people);
+      }
+
+      const counts = countsFromAssignments(staff, assignments);
+      return { assignments, counts, nextStaff: queue[0] || null };
+    }
+
+    function isAdmin(person) {
+      return person?.role === "교장" || person?.role === "교감";
+    }
+
+    function personName(person) {
+      return typeof person === "string" ? person : person?.name || "";
+    }
+
+    function findStaff(name) {
+      return latestState?.staff.find((person) => person.name === name) || null;
+    }
+
+    function assignmentNames(assignments, key) {
+      return (assignments.get(key) || []).map(personName).filter(Boolean);
+    }
+
+    function countsFromAssignments(staff, assignments) {
+      const counts = new Map(staff.map((person) => [person.name, 0]));
+      for (const people of assignments.values()) {
+        for (const person of people) {
+          const name = personName(person);
+          if (!name) continue;
+          counts.set(name, (counts.get(name) || 0) + 1);
+        }
+      }
+      return counts;
+    }
+
+    function cloneAssignments(assignments) {
+      const cloned = new Map();
+      for (const [key, people] of assignments.entries()) {
+        cloned.set(key, people.map((person) => person ? ({ ...person }) : null));
+      }
+      return cloned;
+    }
+
+    function clonePinnedSlots(pinnedSlots) {
+      const cloned = new Map();
+      for (const [key, slots] of (pinnedSlots || new Map()).entries()) cloned.set(key, new Set(slots));
+      return cloned;
+    }
+
+    function isPinnedSlot(key, index) {
+      return latestState?.pinnedSlots.get(key)?.has(Number(index)) || false;
+    }
+
+    function togglePinnedSlot(key, index) {
+      if (!latestState) return;
+      const slot = Number(index);
+      if (!Number.isInteger(slot)) return;
+      if (!latestState.pinnedSlots.has(key)) latestState.pinnedSlots.set(key, new Set());
+      const slots = latestState.pinnedSlots.get(key);
+      if (slots.has(slot)) slots.delete(slot);
+      else slots.add(slot);
+      if (!slots.size) latestState.pinnedSlots.delete(key);
+      savePinnedAssignments();
+      refreshInteractiveOutput();
+    }
+
+    function removePinnedSlot(key, index) {
+      if (!latestState?.pinnedSlots.has(key)) return;
+      const removed = Number(index);
+      const shifted = new Set();
+      for (const slot of latestState.pinnedSlots.get(key)) {
+        if (slot < removed) shifted.add(slot);
+        else if (slot > removed) shifted.add(slot - 1);
+      }
+      if (shifted.size) latestState.pinnedSlots.set(key, shifted);
+      else latestState.pinnedSlots.delete(key);
+    }
+
+    function buildState({ staff, activities, sourceActivities, sourceUnavailableByDay, manualUnavailableByName, semesterExcludedNames, unavailableByDay, assignments, pinnedSlots, vacationType, vacationStart, vacationEnd, holidays, nextStaff, teachersPerDay }) {
+      return {
+        staff,
+        activities,
+        sourceActivities: sourceActivities || activities,
+        sourceUnavailableByDay: cloneUnavailableByDay(sourceUnavailableByDay),
+        manualUnavailableByName,
+        semesterExcludedNames: semesterExcludedNames || new Set(),
+        unavailableByDay,
+        assignments: cloneAssignments(assignments),
+        pinnedSlots: clonePinnedSlots(pinnedSlots),
+        vacationType,
+        vacationStart,
+        vacationEnd,
+        holidays,
+        nextStaff,
+        teachersPerDay,
+        filter: ""
+      };
+    }
+
+    function currentExportPayload() {
+      if (!latestState) return null;
+      const counts = countsFromAssignments(latestState.staff, latestState.assignments);
+      return {
+        staff: latestState.staff,
+        activities: latestState.activities,
+        unavailableByDay: latestState.unavailableByDay,
+        assignments: latestState.assignments,
+        counts,
+        vacationStart: latestState.vacationStart,
+        vacationEnd: latestState.vacationEnd,
+        holidays: latestState.holidays,
+        nextStaff: latestState.nextStaff,
+        teachersPerDay: latestState.teachersPerDay
+      };
+    }
+
+    function slotLabel(index, teachersPerDay) {
+      if (Number(teachersPerDay) !== 2) return "";
+      if (index === 0) return "오전";
+      if (index === 1) return "오후";
+      return "추가";
+    }
+
+    function formattedAssignmentNames(assignments, key, teachersPerDay) {
+      return (assignments.get(key) || []).map((person, index) => {
+        if (!personName(person)) return "";
+        const label = slotLabel(index, teachersPerDay);
+        return `${label ? `${label} ` : ""}${personName(person)}`;
+      }).filter(Boolean);
+    }
+
+    function rebuildExportHtml() {
+      const payload = currentExportPayload();
+      if (!payload) return;
+      latestTableHtml = renderMainTable(payload);
+      const summaryBlock = renderStaffSummary(payload);
+      latestSummaryHtml = summaryBlock.match(/<table[\s\S]*<\/table>/)?.[0] || "";
+      latestDocumentHtml = `<section class="doc">${latestTableHtml}${summaryBlock}</section>`;
+    }
+
+    function addAssignment(key, name, replaceIndex = null) {
+      if (!latestState) return;
+      const person = findStaff(name);
+      if (!person) return;
+      const people = latestState.assignments.get(key) || [];
+      if (Number.isInteger(replaceIndex)) {
+        if (isUnavailableForSlot(latestState.unavailableByDay, key, person.name, slotKeyForIndex(replaceIndex, latestState.teachersPerDay))) {
+          setStatus(`${person.name}은 해당 날짜의 ${slotLabel(replaceIndex, latestState.teachersPerDay) || "근무"} 제외 대상입니다.`, true);
+          return;
+        }
+        while (people.length <= replaceIndex) people.push(null);
+        const current = people[replaceIndex];
+        const existingIndex = people.findIndex((item, index) => index !== replaceIndex && personName(item) === person.name);
+        if (!isAdmin(person) && existingIndex >= 0) {
+          people[replaceIndex] = people[existingIndex];
+          people[existingIndex] = current || null;
+        } else {
+          people[replaceIndex] = { ...person };
+        }
+        latestState.assignments.set(key, people);
+        savePinnedAssignments();
+        refreshInteractiveOutput();
+        return;
+      }
+      if (!isAdmin(person) && people.some((item) => personName(item) === person.name)) return;
+      const emptyIndex = people.findIndex((item) => !personName(item));
+      const targetSlot = emptyIndex >= 0 ? emptyIndex : people.length;
+      if (isUnavailableForSlot(latestState.unavailableByDay, key, person.name, slotKeyForIndex(targetSlot, latestState.teachersPerDay))) {
+        setStatus(`${person.name}은 해당 날짜의 ${slotLabel(targetSlot, latestState.teachersPerDay) || "근무"} 제외 대상입니다.`, true);
+        return;
+      }
+      if (emptyIndex >= 0) people[emptyIndex] = { ...person };
+      else people.push({ ...person });
+      latestState.assignments.set(key, people);
+      refreshInteractiveOutput();
+    }
+
+    function removeAssignment(key, index) {
+      if (!latestState) return;
+      const people = latestState.assignments.get(key) || [];
+      people[index] = null;
+      latestState.pinnedSlots.get(key)?.delete(Number(index));
+      latestState.assignments.set(key, people);
+      savePinnedAssignments();
+      refreshInteractiveOutput();
+    }
+
+    function clearAssignments(key) {
+      if (!latestState) return;
+      latestState.assignments.set(key, []);
+      latestState.pinnedSlots.delete(key);
+      savePinnedAssignments();
+      refreshInteractiveOutput();
+    }
+
+    function renderRoster(staff, filter = "", countsByName = new Map(), semesterExcludedNames = new Set(), vacationType = "") {
+      const keyword = norm(filter);
+      const currentShortLabel = vacationShortLabel(vacationType);
+      const rows = staff.filter((person) => {
+        if (!keyword) return true;
+        return [person.no, person.role, person.name, person.subject, person.note].some((value) => String(value || "").includes(keyword));
+      }).map((person) => {
+        const admin = isAdmin(person) ? " admin" : "";
+        const vacationCounts = countsByName.get(person.name) || new Map();
+        const total = [...vacationCounts.values()].reduce((sum, count) => sum + count, 0);
+        const excludedBadge = semesterExcludedNames.has(person.name)
+          ? `<span class="staff-count staff-count-excluded">${escapeHtml(currentShortLabel)} 제외</span>`
+          : "";
+        const countBadges = [`<span class="staff-count">전체 ${total}회</span>`]
+          .concat([...vacationCounts.entries()].map(([type, count]) =>
+            `<span class="staff-count staff-count-${type}">${escapeHtml(vacationShortLabel(type))} ${count}회</span>`
+          )).join("");
+        return `<button class="staff-card${admin}" draggable="true" data-staff-name="${escapeAttr(person.name)}" type="button">
+          <span class="staff-no">${person.no}</span>
+          <span class="staff-name">${escapeHtml(person.name)}</span>
+          <span class="staff-role">${escapeHtml(person.role || "-")}</span>
+          <span class="staff-counts">${excludedBadge}${countBadges}</span>
+        </button>`;
+      }).join("");
+      return rows || `<p class="hint">검색 결과가 없습니다.</p>`;
+    }
+
+    function renderPlanner(state) {
+      const notesByDay = activityNotesByDay(state.activities, state.vacationStart, state.vacationEnd, state.holidays);
+      const cards = eachDay(state.vacationStart, state.vacationEnd).map((day) => {
+        const key = ymd(day);
+        const notes = (notesByDay.get(key) || []).map(escapeHtml).join("<br>");
+        const people = state.assignments.get(key) || [];
+        const slotCount = Math.max(Number(state.teachersPerDay) || 1, people.length);
+        const slots = Array.from({ length: slotCount }, (_, index) => {
+          const person = people[index] || null;
+          const admin = isAdmin(person) ? " admin" : "";
+          const label = slotLabel(index, state.teachersPerDay);
+          const pinned = state.pinnedSlots.get(key)?.has(index);
+          const chip = personName(person)
+            ? `<span class="teacher-chip${admin}${pinned ? " pinned" : ""}" draggable="true" data-staff-name="${escapeAttr(personName(person))}" data-drop-key="${key}" data-slot-index="${index}" title="Ctrl 또는 Command를 누른 채 클릭하면 고정/해제됩니다.">
+                ${escapeHtml(personName(person))}
+                ${pinned ? `<span class="pin-label">고정</span>` : ""}
+                <button class="remove-chip" type="button" aria-label="${escapeAttr(personName(person))} 삭제" data-remove-key="${key}" data-remove-index="${index}">×</button>
+              </span>`
+            : `<span class="slot-empty">비어 있음</span>`;
+          return `<div class="slot-drop" data-drop-key="${key}" data-slot-index="${index}">
+            ${label ? `<span class="slot-label">${label}</span>` : ""}
+            ${chip}
+          </div>`;
+        }).join("");
+        const weekend = day.getDay() === 0 || day.getDay() === 6;
+        const holiday = state.holidays.has(key);
+        const cls = `day-card${weekend ? " weekend" : ""}${holiday ? " holiday" : ""}`;
+        const assignedCount = people.filter((person) => personName(person)).length;
+        const badge = holiday ? state.holidays.get(key) : weekend ? "주말" : `${assignedCount}명`;
+        return `<article class="${cls}" data-day-key="${key}">
+          <div class="day-head">
+            <div class="day-title">${day.getMonth() + 1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]})</div>
+            <div class="day-badge">${escapeHtml(badge)}</div>
+          </div>
+          <div class="notes">${notes}</div>
+          <div class="dropzone" data-drop-key="${key}">${slots}</div>
+        </article>`;
+      }).join("");
+      return `<div class="planner">${cards}</div>`;
+    }
+
+    function renderInteractiveApp() {
+      if (!latestState) return "";
+      const counts = countsFromAssignments(latestState.staff, latestState.assignments);
+      const rosterCounts = vacationCountsByName(latestState.staff, latestState.assignments, latestState.vacationType);
+      const totalAssigned = [...counts.values()].reduce((sum, count) => sum + count, 0);
+      const previous = findPreviousVacationRecord(latestState.vacationType);
+      return `<div class="toolbar-row no-print">
+        <span class="pill">${escapeHtml(VACATION_LABELS[latestState.vacationType] || "휴가")}</span>
+        <span class="pill">명렬 ${latestState.staff.length}명</span>
+        <span class="pill">현재 배치 ${totalAssigned}건</span>
+        <span class="pill">${Number(latestState.teachersPerDay) === 2 ? "2명 모드: 오전/오후" : "1명 모드"}</span>
+        ${previous ? `<span class="pill">이전 다음 순번 ${previous.nextNo}번 ${escapeHtml(previous.nextName || "")}</span>` : ""}
+        <button id="openManualUnavailableBtn" class="secondary" type="button">근무 제외일 설정</button>
+        <button id="openManualActivityBtn" class="secondary" type="button">교육활동 추가</button>
+        <button id="openSwapBtn" class="secondary" type="button">1:1 맞교환</button>
+        <button id="regenerateBtn" class="secondary" type="button">순번 생성</button>
+        <button id="copyTableBtn" class="secondary" type="button">표 복사</button>
+        <button id="saveStateBtn" class="secondary" type="button">브라우저 저장</button>
+        <button id="openResetBtn" class="secondary" type="button">초기화</button>
+        <details class="download-menu">
+          <summary>내려받기</summary>
+          <div class="download-options">
+            <button id="downloadXlsBtn" class="secondary" type="button">엑셀 양식</button>
+            <button id="downloadCsvBtn" class="secondary" type="button">CSV</button>
+            <button id="downloadSummaryXlsBtn" class="secondary" type="button">순번표</button>
+            <button id="downloadBtn" class="secondary" type="button">HTML</button>
+            <button id="backupStateBtn" class="secondary" type="button">설정 백업</button>
+            <button id="restoreBackupBtn" class="secondary" type="button">백업 복원</button>
+            <input id="restoreBackupInput" type="file" accept="application/json,.json" hidden>
+          </div>
+        </details>
+      </div>
+      <div class="workspace">
+        <section class="panel roster-panel">
+          <div class="panel-head">
+            <h2 class="panel-title">교직원 명렬</h2>
+            <button id="openSummaryBtn" class="secondary" type="button">자세히</button>
+          </div>
+          <div class="roster-tools">
+            <input id="staffSearch" class="search-input" type="text" value="${escapeAttr(latestState.filter)}" placeholder="이름, 직위, 교과 검색">
+            <p class="hint">이름을 드래그하거나 선택한 뒤 날짜 칸을 클릭하세요. 교장/교감은 같은 이름을 여러 번 넣을 수 있습니다.</p>
+          </div>
+          <div id="staffList" class="staff-list">${renderRoster(latestState.staff, latestState.filter, rosterCounts, latestState.semesterExcludedNames, latestState.vacationType)}</div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <h2 class="panel-title">근무 배치 보드</h2>
+            <p class="hint">Ctrl/Command+클릭으로 고정, × 버튼으로 삭제</p>
+          </div>
+          ${renderPlanner(latestState)}
+        </section>
+      </div>
+      ${renderManualUnavailableDialog(latestState)}
+      ${renderManualActivityDialog(latestState)}
+      ${renderSwapDialog(latestState)}
+      ${renderResetDialog()}`;
+    }
+
+    function renderResetDialog() {
+      return `<dialog id="resetDialog" class="tool-dialog no-print">
+        <div class="dialog-head">
+          <h2 class="panel-title">초기화</h2>
+          <button id="closeResetBtn" class="secondary" type="button">닫기</button>
+        </div>
+        <div class="dialog-body">
+          <p class="hint">브라우저에 저장된 데이터 중 어디까지 지울지 선택하세요.</p>
+          <article class="manual-item">
+            <div>
+              <b>순번 기록만 초기화</b><br>
+              방학별 근무 횟수 집계(전체/여름/겨울 등)만 지웁니다. 설정, 명렬/수합 자료, 고정 근무는 유지됩니다.
+            </div>
+            <button id="resetVacationRecordsBtn" class="secondary" type="button">기록 초기화</button>
+          </article>
+          <article class="manual-item">
+            <div>
+              <b>전체 초기화</b><br>
+              설정, 명렬/수합 자료, 고정 근무, 순번 기록 등 저장된 모든 데이터를 지우고 처음 상태로 되돌립니다.
+            </div>
+            <button id="resetAllDataBtn" class="secondary" type="button">전체 초기화</button>
+          </article>
+        </div>
+      </dialog>`;
+    }
+
+    function renderSwapDialog(state) {
+      const options = state.staff.map((person) =>
+        `<option value="${escapeAttr(person.name)}">${person.no}. ${escapeHtml(person.name)} (${escapeHtml(person.role || "-")})</option>`
+      ).join("");
+      return `<dialog id="swapDialog" class="tool-dialog no-print">
+        <div class="dialog-head">
+          <h2 class="panel-title">1:1 맞교환</h2>
+          <button id="closeSwapBtn" class="secondary" type="button">닫기</button>
+        </div>
+        <div class="dialog-body">
+          <div class="activity-form">
+            <div>
+              <label for="swapPersonA">교직원 1</label>
+              <select id="swapPersonA">${options}</select>
+            </div>
+            <div>
+              <label for="swapPersonB">교직원 2</label>
+              <select id="swapPersonB">${options}</select>
+            </div>
+            <div>
+              <label for="swapSlotA">교직원 1 근무일</label>
+              <select id="swapSlotA"></select>
+            </div>
+            <div>
+              <label for="swapSlotB">교직원 2 근무일</label>
+              <select id="swapSlotB"></select>
+            </div>
+          </div>
+          <div id="swapHint" class="manual-summary"></div>
+        </div>
+        <div class="dialog-actions">
+          <button id="applySwapBtn" type="button">맞교환</button>
+        </div>
+      </dialog>`;
+    }
+
+    function renderManualActivityDialog(state) {
+      const items = loadManualActivities(state.vacationType);
+      const list = items.length ? items.map((item, index) => `
+        <article class="manual-item">
+          <div>
+            <b>${escapeHtml(item.title || "")}</b><br>
+            ${escapeHtml(item.period || "")} / ${escapeHtml(item.place || "")} / ${escapeHtml(item.owner || "")}
+          </div>
+          <button class="secondary" type="button" data-remove-activity-index="${index}">삭제</button>
+        </article>
+      `).join("") : `<p class="hint">수동으로 추가한 교육활동이 없습니다.</p>`;
+      return `<dialog id="manualActivityDialog" class="tool-dialog no-print">
+        <div class="dialog-head">
+          <h2 class="panel-title">교육활동 추가</h2>
+          <button id="closeManualActivityBtn" class="secondary" type="button">닫기</button>
+        </div>
+        <div class="dialog-body">
+          <div class="activity-form">
+            <div class="wide">
+              <label for="manualActivityTitle">교육활동내용</label>
+              <input id="manualActivityTitle" type="text" placeholder="예: 겨울방학 영어캠프">
+            </div>
+            <div>
+              <label for="manualActivityParticipants">참가인원</label>
+              <input id="manualActivityParticipants" type="text" placeholder="예: 약 20명">
+            </div>
+            <div>
+              <label for="manualActivityPeriod">일시</label>
+              <input id="manualActivityPeriod" type="text" placeholder="예: 1.8.(목) ~ 1.9.(금)">
+            </div>
+            <div>
+              <label for="manualActivityPlace">장소</label>
+              <input id="manualActivityPlace" type="text">
+            </div>
+            <div>
+              <label for="manualActivityOwner">담당</label>
+              <input id="manualActivityOwner" type="text">
+            </div>
+          </div>
+          <div class="manual-list">${list}</div>
+        </div>
+        <div class="dialog-actions">
+          <button id="saveManualActivityBtn" type="button">추가</button>
+        </div>
+      </dialog>`;
+    }
+
+    function effectiveUnavailableByNameForDisplay(state) {
+      return overrideUnavailableByName(unavailableByDayToByName(state.sourceUnavailableByDay), state.manualUnavailableByName);
+    }
+
+    function renderManualUnavailableDialog(state) {
+      const selectedName = selectedStaffName && state.staff.some((person) => person.name === selectedStaffName)
+        ? selectedStaffName
+        : state.staff[0]?.name || "";
+      const effectiveByName = effectiveUnavailableByNameForDisplay(state);
+      const selectedDays = effectiveByName.get(selectedName) || new Map();
+      const options = state.staff.map((person) =>
+        `<option value="${escapeAttr(person.name)}"${person.name === selectedName ? " selected" : ""}>${person.no}. ${escapeHtml(person.name)} (${escapeHtml(person.role || "-")})</option>`
+      ).join("");
+      const slotKeys = Number(state.teachersPerDay) === 2 ? ["am", "pm"] : ["all"];
+      const checks = eachDay(state.vacationStart, state.vacationEnd).map((day) => {
+        const key = ymd(day);
+        const slots = selectedDays.get(key) || new Set();
+        const slotChecks = slotKeys.map((slot) => {
+          const checked = (slot === "all" ? slots.size > 0 : slots.has("all") || slots.has(slot)) ? " checked" : "";
+          const label = slot === "am" ? "오전" : slot === "pm" ? "오후" : "제외";
+          return `<label><input type="checkbox" name="manualUnavailableSlot" value="${key}|${slot}"${checked}> ${label}</label>`;
+        }).join("");
+        return `<div class="date-check">
+          <div class="date-check-title">${day.getMonth() + 1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]})</div>
+          <div class="date-check-slots">${slotChecks}</div>
+        </div>`;
+      }).join("");
+      const summary = [...effectiveByName.entries()]
+        .filter(([, days]) => days.size)
+        .map(([name, days]) => `${name}: ${[...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dayKey, slots]) => {
+          const [, month, day] = dayKey.split("-").map(Number);
+          const label = formatUnavailableSlots(slots, state.teachersPerDay);
+          return `${month}/${day}${label ? ` ${label}` : ""}`;
+        }).join(", ")}`)
+        .join("<br>");
+      const shortLabel = vacationShortLabel(state.vacationType);
+      const isSemesterExcluded = state.semesterExcludedNames?.has(selectedName);
+      const semesterNames = [...(state.semesterExcludedNames || [])];
+      const semesterSummary = semesterNames.length
+        ? `이번 학기(${shortLabel}) 전체 제외: ${semesterNames.map(escapeHtml).join(", ")}`
+        : "";
+      return `<dialog id="manualUnavailableDialog" class="tool-dialog no-print">
+        <div class="dialog-head">
+          <h2 class="panel-title">근무 제외일 설정</h2>
+          <button id="closeManualUnavailableBtn" class="secondary dialog-close-btn" type="button">닫기</button>
+        </div>
+        <div class="dialog-actions-top">
+          <button id="selectAllManualUnavailableBtn" class="secondary" type="button">전체 선택</button>
+          <button id="clearManualUnavailableBtn" class="secondary" type="button">선택 교직원 제외일 지우기</button>
+          <button id="semesterExcludeBtn" class="secondary${isSemesterExcluded ? " danger-toggle" : ""}" type="button">${isSemesterExcluded ? `이번 학기(${shortLabel}) 제외 해제` : `이번 학기(${shortLabel}) 근무 제외`}</button>
+          <button id="saveManualUnavailableBtn" type="button">저장</button>
+        </div>
+        <div class="dialog-body">
+          <label for="manualUnavailableStaff">교직원</label>
+          <select id="manualUnavailableStaff">${options}</select>
+          <div class="date-check-grid">${checks}</div>
+          <div class="manual-summary">${summary || "설정된 근무 제외일이 없습니다."}${semesterSummary ? `<br>${semesterSummary}` : ""}</div>
+        </div>
+      </dialog>`;
+    }
+
+    function openSummaryPopup() {
+      rebuildExportHtml();
+      if (!latestSummaryHtml) return;
+      const win = window.open("", "_blank", "width=980,height=760,scrollbars=yes,resizable=yes");
+      const summaryBlock = renderStaffSummary(currentExportPayload(), true);
+      if (!win) {
+        setStatus("팝업이 차단되었습니다. 브라우저의 팝업 허용 후 다시 눌러주세요.", true);
+        return;
+      }
+      const styles = [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
+      win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>교직원 순번 확인</title><style>${styles}</style></head><body><main class="summary-app">${summaryBlock}</main></body></html>`);
+      win.document.close();
+      win.focus();
+    }
+
+    function updateSemesterExcludeButton(selected) {
+      const btn = $("semesterExcludeBtn");
+      if (!btn || !latestState) return;
+      const excluded = latestState.semesterExcludedNames?.has(selected);
+      const shortLabel = vacationShortLabel(latestState.vacationType);
+      btn.textContent = excluded ? `이번 학기(${shortLabel}) 제외 해제` : `이번 학기(${shortLabel}) 근무 제외`;
+      btn.classList.toggle("danger-toggle", Boolean(excluded));
+    }
+
+    function rerenderManualUnavailableDates() {
+      if (!latestState) return;
+      const dialog = $("manualUnavailableDialog");
+      const selected = $("manualUnavailableStaff")?.value || latestState.staff[0]?.name || "";
+      const dates = effectiveUnavailableByNameForDisplay(latestState).get(selected) || new Map();
+      const grid = dialog?.querySelector(".date-check-grid");
+      if (grid) {
+        grid.querySelectorAll("input[name='manualUnavailableSlot']").forEach((input) => {
+          const [key, slot] = input.value.split("|");
+          const slots = dates.get(key) || new Set();
+          input.checked = slots.has("all") || slots.has(slot);
+        });
+      }
+      updateSemesterExcludeButton(selected);
+    }
+
+    function saveManualUnavailableFromDialog(clearSelected = false) {
+      if (!latestState) return;
+      const selected = $("manualUnavailableStaff")?.value;
+      if (!selected) return;
+      if (clearSelected) {
+        latestState.manualUnavailableByName.delete(selected);
+      } else {
+        const days = new Map();
+        document.querySelectorAll("input[name='manualUnavailableSlot']:checked").forEach((input) => {
+          const [key, slot] = input.value.split("|");
+          if (!days.has(key)) days.set(key, new Set());
+          days.get(key).add(slot);
+        });
+        if (days.size) latestState.manualUnavailableByName.set(selected, days);
+        else latestState.manualUnavailableByName.delete(selected);
+      }
+      saveManualUnavailable(latestState.manualUnavailableByName);
+      rebuildUnavailableState();
+      removeUnavailableAssignments();
+      savePinnedAssignments();
+      selectedStaffName = selected;
+      refreshInteractiveOutput({
+        reopenDialog: "manualUnavailableDialog",
+        toast: clearSelected ? `${selected}님의 근무 제외일을 지웠습니다.` : "근무 제외일을 저장했습니다."
+      });
+    }
+
+    function toggleSemesterExclusionFromDialog() {
+      if (!latestState) return;
+      const selected = $("manualUnavailableStaff")?.value;
+      if (!selected) return;
+      const type = latestState.vacationType;
+      const names = loadSemesterExclusions(type);
+      const excluding = !names.has(selected);
+      if (excluding) names.add(selected);
+      else names.delete(selected);
+      saveSemesterExclusions(type, names);
+      latestState.semesterExcludedNames = names;
+      rebuildUnavailableState();
+      removeUnavailableAssignments();
+      savePinnedAssignments();
+      selectedStaffName = selected;
+      refreshInteractiveOutput({
+        reopenDialog: "manualUnavailableDialog",
+        toast: excluding
+          ? `${selected}님을 이번 학기(${vacationShortLabel(type)}) 근무에서 제외했습니다.`
+          : `${selected}님의 이번 학기 제외를 해제했습니다.`
+      });
+    }
+
+    function refreshActivitiesFromStorage() {
+      if (!latestState) return;
+      const manual = buildManualActivities(latestState.vacationType, latestState.vacationStart.getFullYear());
+      latestState.activities = [...(latestState.sourceActivities || []), ...manual];
+    }
+
+    function addManualActivityFromDialog() {
+      if (!latestState) return;
+      const title = norm($("manualActivityTitle")?.value);
+      const period = norm($("manualActivityPeriod")?.value);
+      if (!title || !period) {
+        setStatus("교육활동내용과 일시를 입력하세요.", true);
+        return;
+      }
+      const type = latestState.vacationType;
+      const items = loadManualActivities(type);
+      items.push({
+        title,
+        participants: norm($("manualActivityParticipants")?.value),
+        period,
+        place: norm($("manualActivityPlace")?.value),
+        owner: norm($("manualActivityOwner")?.value)
+      });
+      saveManualActivities(type, items);
+      refreshActivitiesFromStorage();
+      refreshInteractiveOutput();
+      setStatus(`${$("status").textContent}\n교육활동을 추가했습니다.`);
+    }
+
+    function removeManualActivity(index) {
+      if (!latestState) return;
+      const type = latestState.vacationType;
+      const items = loadManualActivities(type);
+      items.splice(Number(index), 1);
+      saveManualActivities(type, items);
+      refreshActivitiesFromStorage();
+      refreshInteractiveOutput();
+    }
+
+    function assignmentSlotsForName(name) {
+      if (!latestState) return [];
+      const slots = [];
+      for (const day of eachDay(latestState.vacationStart, latestState.vacationEnd)) {
+        const key = ymd(day);
+        for (const [index, person] of (latestState.assignments.get(key) || []).entries()) {
+          if (personName(person) !== name) continue;
+          const label = slotLabel(index, latestState.teachersPerDay);
+          slots.push({
+            key,
+            index,
+            text: `${day.getMonth() + 1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]})${label ? ` ${label}` : ""}`
+          });
+        }
+      }
+      return slots;
+    }
+
+    function setSwapSlotOptions(selectId, slots) {
+      const select = $(selectId);
+      if (!select) return;
+      select.innerHTML = slots.length
+        ? slots.map((slot) => `<option value="${slot.key}|${slot.index}">${escapeHtml(slot.text)}</option>`).join("")
+        : `<option value="">근무일 없음</option>`;
+    }
+
+    function refreshSwapChoices() {
+      if (!latestState) return;
+      const nameA = $("swapPersonA")?.value || "";
+      const nameB = $("swapPersonB")?.value || "";
+      const slotsA = assignmentSlotsForName(nameA);
+      const slotsB = assignmentSlotsForName(nameB);
+      setSwapSlotOptions("swapSlotA", slotsA);
+      setSwapSlotOptions("swapSlotB", slotsB);
+      const hint = $("swapHint");
+      if (hint) {
+        hint.textContent = `${nameA || "-"} 근무 ${slotsA.length}건, ${nameB || "-"} 근무 ${slotsB.length}건`;
+      }
+    }
+
+    function parseSwapSlot(value) {
+      const [key, index] = String(value || "").split("|");
+      return key && index !== undefined ? { key, index: Number(index) } : null;
+    }
+
+    function selectedOptionText(id) {
+      const select = $(id);
+      return select?.selectedOptions?.[0]?.textContent || "";
+    }
+
+    function validateSwap(assignments, positions) {
+      for (const { key } of positions) {
+        const seen = new Set();
+        for (const [index, person] of (assignments.get(key) || []).entries()) {
+          const name = personName(person);
+          if (!name) continue;
+          if (isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(index, latestState.teachersPerDay))) return `${name}은 ${key} 근무 제외 대상입니다.`;
+          if (!isAdmin(person) && seen.has(name)) return `${name}이 같은 날짜에 중복 배치됩니다.`;
+          if (!isAdmin(person)) seen.add(name);
+        }
+      }
+      return "";
+    }
+
+    function applySwap() {
+      if (!latestState) return;
+      const slotA = parseSwapSlot($("swapSlotA")?.value);
+      const slotB = parseSwapSlot($("swapSlotB")?.value);
+      if (!slotA || !slotB) {
+        setStatus("맞교환할 근무일을 선택하세요.", true);
+        return;
+      }
+      if (slotA.key === slotB.key && slotA.index === slotB.index) {
+        setStatus("서로 다른 근무일을 선택하세요.", true);
+        return;
+      }
+      const assignments = cloneAssignments(latestState.assignments);
+      const peopleA = assignments.get(slotA.key) || [];
+      const peopleB = assignments.get(slotB.key) || [];
+      const personA = peopleA[slotA.index];
+      const personB = peopleB[slotB.index];
+      if (!personName(personA) || !personName(personB)) {
+        setStatus("선택한 칸에 근무자가 없습니다.", true);
+        return;
+      }
+      while (peopleA.length <= slotA.index) peopleA.push(null);
+      while (peopleB.length <= slotB.index) peopleB.push(null);
+      peopleA[slotA.index] = personB;
+      peopleB[slotB.index] = personA;
+      assignments.set(slotA.key, peopleA);
+      assignments.set(slotB.key, peopleB);
+      const error = validateSwap(assignments, [slotA, slotB]);
+      if (error) {
+        setStatus(error, true);
+        return;
+      }
+      latestState.assignments = assignments;
+      addSwapHistory({
+        personA: personName(personA),
+        personB: personName(personB),
+        slotA: selectedOptionText("swapSlotA"),
+        slotB: selectedOptionText("swapSlotB"),
+        savedAt: new Date().toISOString(),
+        savedAtText: new Date().toLocaleString("ko-KR")
+      });
+      refreshInteractiveOutput();
+      setStatus(`${personName(personA)}와 ${personName(personB)}의 근무일을 맞교환했습니다.`);
+    }
+
+    function regenerateCurrentAssignments() {
+      if (!latestState) return;
+      saveSettings();
+      rebuildUnavailableState();
+      const rotationStaff = $("includeAdmin").checked
+        ? latestState.staff
+        : latestState.staff.filter((person) => !isAdmin(person));
+      const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
+      const { assignments, nextStaff } = regenerateTeachers(
+        rotationStaff,
+        latestState.unavailableByDay,
+        effectiveStartNo(),
+        teachersPerDay,
+        latestState.vacationStart,
+        latestState.vacationEnd,
+        latestState.holidays,
+        latestState.assignments,
+        latestState.pinnedSlots
+      );
+      latestState.assignments = assignments;
+      latestState.teachersPerDay = teachersPerDay;
+      latestState.nextStaff = nextStaff;
+      refreshInteractiveOutput();
+      const fixedCount = [...latestState.pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0);
+      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.\n시작 순번 ${effectiveStartNo()}번\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
+    }
+
+    function saveCurrentStateToBrowser() {
+      saveSettings();
+      if (latestState) {
+        saveManualUnavailable(latestState.manualUnavailableByName);
+        savePinnedAssignments();
+        saveAssignmentsSnapshot();
+        saveVacationRecord();
+      }
+      setStatus(`${$("status").textContent}\n현재 설정과 생성된 순번을 브라우저에 저장했습니다.`);
+      showToast("브라우저에 저장했습니다.");
+    }
+
+    function downloadBackup() {
+      saveCurrentStateToBrowser();
+      const backup = {
+        version: 3,
+        savedAt: new Date().toISOString(),
+        settings: readJsonStorage(SETTINGS_KEY, {}),
+        vacationDateSettings: readJsonStorage(VACATION_DATE_SETTINGS_KEY, {}),
+        inputCache: readJsonStorage(INPUT_CACHE_KEY, {}),
+        manualActivities: readJsonStorage(MANUAL_ACTIVITIES_KEY, {}),
+        manualUnavailable: readJsonStorage(MANUAL_UNAVAILABLE_KEY, {}),
+        semesterExclusion: readJsonStorage(SEMESTER_EXCLUSION_KEY, {}),
+        pinnedAssignments: readJsonStorage(PINNED_ASSIGNMENTS_KEY, {}),
+        assignmentsSnapshot: readJsonStorage(ASSIGNMENTS_SNAPSHOT_KEY, {}),
+        vacationRecords: readJsonStorage(VACATION_RECORDS_KEY, {}),
+        swapHistory: readJsonStorage(SWAP_HISTORY_KEY, {}),
+        // 고정 여부와 무관하게 현재 배정된 인원 전체 스냅샷 (복원 시 pinnedAssignments를 대체함)
+        currentAssignments: latestState ? pinnedStateToRaw(latestState.assignments, allSlotsAsPinned(latestState.assignments)) : null,
+        currentAssignmentsInfo: latestState ? {
+          vacationType: latestState.vacationType,
+          vacationStart: ymd(latestState.vacationStart),
+          vacationEnd: ymd(latestState.vacationEnd),
+          teachersPerDay: latestState.teachersPerDay
+        } : null
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `휴가중_교육활동계획_설정_백업_${backupFileTimestamp()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function backupFileTimestamp() {
+      const now = new Date();
+      const pad = (value) => String(value).padStart(2, "0");
+      return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+    }
+
+    const BACKUP_KEY_MAP = {
+      settings: SETTINGS_KEY,
+      vacationDateSettings: VACATION_DATE_SETTINGS_KEY,
+      inputCache: INPUT_CACHE_KEY,
+      manualActivities: MANUAL_ACTIVITIES_KEY,
+      manualUnavailable: MANUAL_UNAVAILABLE_KEY,
+      semesterExclusion: SEMESTER_EXCLUSION_KEY,
+      pinnedAssignments: PINNED_ASSIGNMENTS_KEY,
+      assignmentsSnapshot: ASSIGNMENTS_SNAPSHOT_KEY,
+      vacationRecords: VACATION_RECORDS_KEY,
+      swapHistory: SWAP_HISTORY_KEY
+    };
+
+    async function restoreBackupFromFile(file) {
+      if (!file) return;
+      let backup;
+      try {
+        backup = JSON.parse(await file.text());
+      } catch (error) {
+        setStatus("백업 파일을 읽을 수 없습니다. 올바른 JSON 백업 파일인지 확인해 주세요.", true);
+        return;
+      }
+      const hasKnownField = Object.keys(BACKUP_KEY_MAP).some((key) => key in backup) || "currentAssignments" in backup;
+      if (!backup || typeof backup !== "object" || !hasKnownField) {
+        setStatus("백업 파일 형식이 올바르지 않습니다.", true);
+        return;
+      }
+      const confirmed = window.confirm("백업을 복원하면 현재 브라우저에 저장된 설정, 배정된 인원, 고정 근무, 교육활동 기록이 백업 시점의 내용으로 덮어써집니다. 계속할까요?");
+      if (!confirmed) return;
+      Object.entries(BACKUP_KEY_MAP).forEach(([backupField, storageKey]) => {
+        if (backupField in backup) writeJsonStorage(storageKey, backup[backupField]);
+      });
+      // currentAssignments는 고정 여부와 무관한 전체 배정 스냅샷이므로, 있으면 pinnedAssignments를 이 값으로 덮어써 배정 결과를 그대로 재현한다
+      if (backup.currentAssignments && typeof backup.currentAssignments === "object" && Object.keys(backup.currentAssignments).length) {
+        writeJsonStorage(PINNED_ASSIGNMENTS_KEY, backup.currentAssignments);
+      }
+      sessionStorage.setItem(RESTORE_AUTOGEN_KEY, "1");
+      location.reload();
+    }
+
+    function resetVacationRecords() {
+      const confirmed = window.confirm("모든 방학의 순번 기록(방학별 근무 횟수 집계)을 초기화합니다.\n설정, 명렬/수합 자료, 고정 근무는 그대로 유지됩니다.\n계속할까요?");
+      if (!confirmed) return;
+      writeJsonStorage(VACATION_RECORDS_KEY, {});
+      location.reload();
+    }
+
+    function resetAllData() {
+      const confirmed = window.confirm("설정, 명렬/수합 자료, 고정 근무, 순번 기록 등 이 도구가 브라우저에 저장한 모든 데이터를 삭제합니다.\n되돌릴 수 없습니다. 계속할까요?");
+      if (!confirmed) return;
+      Object.values(BACKUP_KEY_MAP).forEach((storageKey) => localStorage.removeItem(storageKey));
+      location.reload();
+    }
+
+    function bindInteractiveEvents() {
+      const preview = $("preview");
+      const search = $("staffSearch");
+      if (search) {
+        search.addEventListener("input", (event) => {
+          latestState.filter = event.target.value;
+          const list = $("staffList");
+          if (list) list.innerHTML = renderRoster(latestState.staff, latestState.filter, vacationCountsByName(latestState.staff, latestState.assignments, latestState.vacationType), latestState.semesterExcludedNames, latestState.vacationType);
+          bindRosterDragEvents();
+        });
+      }
+      $("openSummaryBtn")?.addEventListener("click", openSummaryPopup);
+      $("openManualUnavailableBtn")?.addEventListener("click", () => {
+        const dialog = $("manualUnavailableDialog");
+        if (dialog?.showModal) dialog.showModal();
+      });
+      $("openManualActivityBtn")?.addEventListener("click", () => {
+        const dialog = $("manualActivityDialog");
+        if (dialog?.showModal) dialog.showModal();
+      });
+      $("openSwapBtn")?.addEventListener("click", () => {
+        const dialog = $("swapDialog");
+        const personA = $("swapPersonA");
+        const personB = $("swapPersonB");
+        if (personA && personB && personA.value === personB.value && personB.options.length > 1) {
+          personB.selectedIndex = 1;
+        }
+        refreshSwapChoices();
+        if (dialog?.showModal) dialog.showModal();
+      });
+      $("openResetBtn")?.addEventListener("click", () => {
+        const dialog = $("resetDialog");
+        if (dialog?.showModal) dialog.showModal();
+      });
+      $("closeResetBtn")?.addEventListener("click", () => $("resetDialog")?.close());
+      $("resetVacationRecordsBtn")?.addEventListener("click", resetVacationRecords);
+      $("resetAllDataBtn")?.addEventListener("click", resetAllData);
+      $("closeSwapBtn")?.addEventListener("click", () => $("swapDialog")?.close());
+      $("swapPersonA")?.addEventListener("change", refreshSwapChoices);
+      $("swapPersonB")?.addEventListener("change", refreshSwapChoices);
+      $("applySwapBtn")?.addEventListener("click", applySwap);
+      $("closeManualActivityBtn")?.addEventListener("click", () => $("manualActivityDialog")?.close());
+      $("saveManualActivityBtn")?.addEventListener("click", addManualActivityFromDialog);
+      preview.querySelectorAll("[data-remove-activity-index]").forEach((button) => {
+        button.addEventListener("click", () => removeManualActivity(button.dataset.removeActivityIndex));
+      });
+      $("closeManualUnavailableBtn")?.addEventListener("click", () => $("manualUnavailableDialog")?.close());
+      $("manualUnavailableStaff")?.addEventListener("change", (event) => {
+        selectedStaffName = event.target.value;
+        rerenderManualUnavailableDates();
+      });
+      $("selectAllManualUnavailableBtn")?.addEventListener("click", () => {
+        document.querySelectorAll("input[name='manualUnavailableSlot']").forEach((input) => {
+          input.checked = true;
+        });
+      });
+      $("saveManualUnavailableBtn")?.addEventListener("click", () => saveManualUnavailableFromDialog(false));
+      $("clearManualUnavailableBtn")?.addEventListener("click", () => saveManualUnavailableFromDialog(true));
+      $("semesterExcludeBtn")?.addEventListener("click", toggleSemesterExclusionFromDialog);
+      preview.querySelectorAll(".slot-drop").forEach((slot) => {
+        slot.addEventListener("dragover", (event) => {
+          event.preventDefault();
+          slot.classList.add("drop-hover");
+          slot.closest(".day-card")?.classList.add("drop-hover");
+        });
+        slot.addEventListener("dragleave", () => {
+          slot.classList.remove("drop-hover");
+          slot.closest(".day-card")?.classList.remove("drop-hover");
+        });
+        slot.addEventListener("drop", (event) => {
+          event.preventDefault();
+          slot.classList.remove("drop-hover");
+          slot.closest(".day-card")?.classList.remove("drop-hover");
+          const name = event.dataTransfer.getData("text/plain");
+          if (name) addAssignment(slot.dataset.dropKey, name, Number(slot.dataset.slotIndex));
+        });
+      });
+      preview.querySelectorAll("[data-remove-key]").forEach((button) => {
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          removeAssignment(button.dataset.removeKey, Number(button.dataset.removeIndex));
+        });
+      });
+      preview.querySelectorAll(".teacher-chip").forEach((chip) => {
+        chip.addEventListener("dragover", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          chip.closest(".day-card")?.classList.add("drop-hover");
+        });
+        chip.addEventListener("dragleave", () => chip.closest(".day-card")?.classList.remove("drop-hover"));
+        chip.addEventListener("drop", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          chip.closest(".day-card")?.classList.remove("drop-hover");
+          const name = event.dataTransfer.getData("text/plain");
+          if (name) addAssignment(chip.dataset.dropKey, name, Number(chip.dataset.slotIndex));
+        });
+      });
+      preview.querySelectorAll(".day-card").forEach((card) => {
+        card.addEventListener("dblclick", (event) => {
+          if (event.target.closest(".teacher-chip")) return;
+          clearAssignments(card.dataset.dayKey);
+        });
+      });
+      bindRosterDragEvents();
+    }
+
+    function bindRosterDragEvents() {
+      document.querySelectorAll(".staff-card, .teacher-chip").forEach((item) => {
+        item.addEventListener("dragstart", (event) => {
+          event.dataTransfer.setData("text/plain", item.dataset.staffName);
+          event.dataTransfer.effectAllowed = "copy";
+        });
+      });
+      document.querySelectorAll(".teacher-chip").forEach((item) => {
+        item.addEventListener("click", (event) => {
+          if (event.ctrlKey || event.metaKey) {
+            event.preventDefault();
+            event.stopPropagation();
+            togglePinnedSlot(item.dataset.dropKey, Number(item.dataset.slotIndex));
+          }
+        });
+      });
+    }
+
+    function showToast(message) {
+      let toast = document.getElementById("appToast");
+      if (!toast) {
+        toast = document.createElement("div");
+        toast.id = "appToast";
+        toast.className = "app-toast";
+        document.body.appendChild(toast);
+      }
+      toast.textContent = message;
+      toast.classList.remove("show");
+      void toast.offsetWidth;
+      toast.classList.add("show");
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toast.classList.remove("show"), 2200);
+    }
+
+    function refreshInteractiveOutput(options = {}) {
+      const preview = $("preview");
+      const openDialogIds = new Set([...preview.querySelectorAll("dialog[open]")].map((dialog) => dialog.id));
+      if (options.reopenDialog) openDialogIds.add(options.reopenDialog);
+      rebuildExportHtml();
+      preview.innerHTML = renderInteractiveApp();
+      bindInteractiveEvents();
+      renderSwapHistory();
+      openDialogIds.forEach((id) => {
+        const dialog = id && $(id);
+        if (dialog?.showModal && !dialog.open) dialog.showModal();
+      });
+      if (options.toast) showToast(options.toast);
+    }
+
+    function renderMainTable({ activities, assignments, vacationStart, vacationEnd, holidays, teachersPerDay }) {
+      const notesByDay = activityNotesByDay(activities, vacationStart, vacationEnd, holidays);
+      const mainRows = eachDay(vacationStart, vacationEnd).map((day) => {
+        const key = ymd(day);
+        const notes = (notesByDay.get(key) || []).map(escapeHtml).join("<br>");
+        const teachers = formattedAssignmentNames(assignments, key, teachersPerDay).join(", ");
+        const holidayClass = holidays.has(key) ? " class=\"holiday\"" : "";
+        return `<tr${holidayClass}><td>${day.getMonth() + 1}/${day.getDate()}</td><td>${WEEKDAYS_KO[day.getDay()]}</td><td class="plan">${notes}</td><td>${escapeHtml(teachers)}</td></tr>`;
+      }).join("");
+
+      return `<table id="resultTable" class="main-table">
+        <thead><tr><th>월/일</th><th>요일</th><th>교육 활동 계획</th><th>근무교사</th></tr></thead>
+        <tbody>${mainRows}</tbody>
+      </table>`;
+    }
+
+    function renderStaffSummary({ staff, counts, assignments, unavailableByDay, vacationStart, vacationEnd, nextStaff, teachersPerDay }, appView = false) {
+      const assignedDaysByName = new Map(staff.map((person) => [person.name, []]));
+      for (const day of eachDay(vacationStart, vacationEnd)) {
+        const key = ymd(day);
+        for (const [index, person] of (assignments.get(key) || []).entries()) {
+          const name = personName(person);
+          if (!name) continue;
+          const label = slotLabel(index, teachersPerDay);
+          assignedDaysByName.get(name)?.push(`${day.getMonth() + 1}/${day.getDate()}${label ? ` ${label}` : ""}`);
+        }
+      }
+      const unavailableByName = new Map(staff.map((person) => [person.name, []]));
+      for (const day of eachDay(vacationStart, vacationEnd)) {
+        const key = ymd(day);
+        for (const [name, slots] of (unavailableByDay.get(key) || new Map()).entries()) {
+          const label = formatUnavailableSlots(slots, teachersPerDay);
+          unavailableByName.get(name)?.push(`${day.getMonth() + 1}/${day.getDate()}${label ? ` ${label}` : ""}`);
+        }
+      }
+      const rows = staff.map((person) => {
+        const next = nextStaff?.name === person.name ? "다음" : "";
+        return `<tr>
+          <td>${person.no}</td>
+          <td>${escapeHtml(person.name)}</td>
+          <td>${escapeHtml(person.role)}</td>
+          <td>${counts.get(person.name) || 0}</td>
+          <td>${escapeHtml((assignedDaysByName.get(person.name) || []).join(", "))}</td>
+          <td>${escapeHtml((unavailableByName.get(person.name) || []).join(", "))}</td>
+          <td>${next}</td>
+        </tr>`;
+      }).join("");
+
+      const tableHtml = `<table id="summaryTable" class="summary-table">
+          <thead><tr><th>순번</th><th>성명</th><th>구분</th><th>근무횟수</th><th>근무일</th><th>제외일</th><th>다음</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>`;
+      if (appView) {
+        const assignedTotal = [...counts.values()].reduce((sum, count) => sum + count, 0);
+        const activeStaff = staff.filter((person) => (counts.get(person.name) || 0) > 0).length;
+        const maxCount = Math.max(0, ...staff.map((person) => counts.get(person.name) || 0));
+        const cards = staff.map((person) => {
+          const assigned = assignedDaysByName.get(person.name) || [];
+          const unavailable = unavailableByName.get(person.name) || [];
+          const next = nextStaff?.name === person.name;
+          const cls = `summary-card${next ? " next" : ""}${isAdmin(person) ? " admin" : ""}`;
+          return `<article class="${cls}">
+            <div class="summary-top">
+              <div class="summary-person">${person.no}. ${escapeHtml(person.name)}</div>
+              ${next ? `<span class="mini-pill">다음 순번</span>` : ""}
+            </div>
+            <div class="summary-meta">
+              <span class="mini-pill">${escapeHtml(person.role || "-")}</span>
+              <span class="mini-pill">근무 ${counts.get(person.name) || 0}회</span>
+              ${unavailable.length ? `<span class="mini-pill">제외 ${unavailable.length}일</span>` : ""}
+            </div>
+            <div class="summary-days">
+              <b>근무일</b>: ${assigned.length ? escapeHtml(assigned.join(", ")) : `<span class="summary-empty">없음</span>`}<br>
+              <b>제외일</b>: ${unavailable.length ? escapeHtml(unavailable.join(", ")) : `<span class="summary-empty">없음</span>`}
+            </div>
+          </article>`;
+        }).join("");
+        return `<div class="summary-app no-print">
+          <div class="panel-head">
+            <h2 class="panel-title">교직원 순번 확인</h2>
+            <p class="hint">다음 순번: ${nextStaff ? `${nextStaff.no}번 ${escapeHtml(nextStaff.name)}` : "없음"}</p>
+          </div>
+          <div class="summary-stats">
+            <div class="stat-card"><div class="stat-label">전체 명렬</div><div class="stat-value">${staff.length}명</div></div>
+            <div class="stat-card"><div class="stat-label">배치된 근무</div><div class="stat-value">${assignedTotal}건</div></div>
+            <div class="stat-card"><div class="stat-label">근무자 수</div><div class="stat-value">${activeStaff}명</div></div>
+            <div class="stat-card"><div class="stat-label">최다 근무</div><div class="stat-value">${maxCount}회</div></div>
+          </div>
+          <div class="summary-list">${cards}</div>
+        </div>`;
+      }
+      return `<div class="no-print"><h2>교직원 순번 확인</h2>
+        <div class="meta">다음 순번: ${nextStaff ? `${nextStaff.no}번 ${escapeHtml(nextStaff.name)}` : "없음"}</div>
+        ${tableHtml}</div>`;
+    }
+
+    function renderDoc({ staff, activities, unavailableByDay, assignments, counts, vacationStart, vacationEnd, holidays, nextStaff, teachersPerDay }) {
+      latestTableHtml = renderMainTable({ activities, assignments, vacationStart, vacationEnd, holidays, teachersPerDay });
+      latestSummaryHtml = renderStaffSummary({ staff, counts, assignments, unavailableByDay, vacationStart, vacationEnd, nextStaff, teachersPerDay }).match(/<table[\s\S]*<\/table>/)?.[0] || "";
+      return `<section class="doc">
+        ${latestTableHtml}
+        ${renderStaffSummary({ staff, counts, assignments, unavailableByDay, vacationStart, vacationEnd, nextStaff, teachersPerDay })}
+      </section>`;
+    }
+
+    function fullHtml(documentHtml) {
+      const styles = [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
+      return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>휴가 중 교육활동 계획 표</title><style>${styles}</style></head><body><main><div class="preview-shell"><section class="doc">${latestTableHtml || documentHtml}</section></div></main></body></html>`;
+    }
+
+    function onClick(id, handler) {
+      document.addEventListener("click", (event) => {
+        if (!event.target.closest(`#${id}`)) return;
+        handler(event);
+      });
+    }
+
+    $("generateBtn").addEventListener("click", async () => {
+      try {
+        const xlsxFile = $("xlsxFile").files[0];
+        const staffFile = $("staffFile").files[0];
+        const inputCache = loadInputCache();
+        if (!xlsxFile && !inputCache.xlsxRows) {
+          setStatus("수합 엑셀 파일을 선택하거나, 브라우저에 저장된 수합 자료가 있어야 합니다.", true);
+          return;
+        }
+        if (!staffFile && !inputCache.hwpxRows) {
+          setStatus("교직원명렬 HWPX 파일을 선택하거나, 브라우저에 저장된 명렬 자료가 있어야 합니다.", true);
+          return;
+        }
+        const vacationStart = parseInputDate($("vacationStart").value);
+        const vacationEnd = parseInputDate($("vacationEnd").value);
+        if (!vacationStart || !vacationEnd || vacationStart > vacationEnd) {
+          setStatus("휴가 시작일과 종료일을 확인하세요.", true);
+          return;
+        }
+        saveSettings();
+        setStatus(xlsxFile || staffFile ? "파일을 읽는 중입니다..." : "브라우저 저장 자료를 불러오는 중입니다...");
+        const [xlsxRows, hwpxRows] = await Promise.all([
+          xlsxFile ? readXlsxRows(xlsxFile) : Promise.resolve(inputCache.xlsxRows),
+          staffFile ? readHwpxRows(staffFile) : Promise.resolve(inputCache.hwpxRows)
+        ]);
+        saveInputCache({
+          xlsxRows,
+          hwpxRows,
+          xlsxName: xlsxFile?.name || inputCache.xlsxName || "저장된 수합 자료",
+          hwpxName: staffFile?.name || inputCache.hwpxName || "저장된 명렬 자료"
+        });
+        const allStaff = readStaff(hwpxRows, true);
+        const rotationStaff = $("includeAdmin").checked ? allStaff : allStaff.filter((person) => !isAdmin(person));
+        const vacationType = $("vacationType").value;
+        const holidays = parseHolidays($("holidays").value, vacationStart.getFullYear());
+        const { activities: sourceActivities, unavailable } = splitSections(xlsxRows, vacationStart.getFullYear());
+        const manualActivities = buildManualActivities(vacationType, vacationStart.getFullYear());
+        const activities = [...sourceActivities, ...manualActivities];
+        const staffNames = allStaff.map((s) => s.name);
+        // 파일(엑셀)에서 파싱된 근무 제외일은 sourceUnavailableByDay로 남겨두고, 수동 설정(manualUnavailableByName)이
+        // 같은 날짜에 대해 있으면 그 값이 우선하도록 한다 (mergeUnavailableByDay가 파일 값을 대체함).
+        const sourceUnavailableByDay = buildUnavailableByDay(unavailable, staffNames, vacationStart, vacationEnd);
+        const manualUnavailableByName = normalizeManualUnavailable(loadManualUnavailable(), allStaff, vacationStart, vacationEnd);
+        const semesterExcludedNames = loadSemesterExclusions(vacationType);
+        const semesterOverlay = buildSemesterExclusionUnavailable(semesterExcludedNames, vacationStart, vacationEnd);
+        const effectiveManualUnavailableByName = mergeUnavailableByName(manualUnavailableByName, semesterOverlay);
+        const unavailableByDay = mergeUnavailableByDay(sourceUnavailableByDay, effectiveManualUnavailableByName, vacationStart, vacationEnd);
+        const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
+        const assignments = emptyAssignments(vacationStart, vacationEnd, teachersPerDay);
+        // 지난번에 생성/저장된 전체 순번(스냅샷)을 먼저 복원한 뒤, 실제로 고정(핀)된 자리는 그 위에 덮어써서
+        // "계획서 생성"만 눌러도 지난 배정 내용이 그대로 다시 뜨도록 한다.
+        const savedSnapshot = loadAssignmentsSnapshot(allStaff, vacationStart, vacationEnd, teachersPerDay);
+        // 주말·공휴일로 지정된 날은 지난 배정(스냅샷·고정 근무)을 불러오지 않는다. 공휴일을 새로 적고 생성하면 그날 근무자가 빠진다.
+        const isOffDay = (key) => {
+          const [y, m, d] = key.split("-").map(Number);
+          const dow = new Date(y, m - 1, d).getDay();
+          return dow === 0 || dow === 6 || holidays.has(key);
+        };
+        for (const [key, people] of savedSnapshot.entries()) {
+          if (isOffDay(key)) continue;
+          const target = assignments.get(key) || [];
+          people.forEach((person, index) => {
+            if (!personName(person) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
+            target[index] = person;
+          });
+          assignments.set(key, target);
+        }
+        const savedPinned = loadPinnedAssignments(allStaff, vacationStart, vacationEnd, teachersPerDay);
+        for (const [key, people] of savedPinned.assignments.entries()) {
+          if (isOffDay(key)) continue;
+          const target = assignments.get(key) || [];
+          people.forEach((person, index) => {
+            if (!personName(person) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
+            target[index] = person;
+          });
+          assignments.set(key, target);
+        }
+        const pinnedSlots = clonePinnedSlots(savedPinned.pinnedSlots);
+        for (const [key, slots] of pinnedSlots.entries()) {
+          for (const slot of [...slots]) {
+            if (!personName(assignments.get(key)?.[slot])) slots.delete(slot);
+          }
+          if (!slots.size) pinnedSlots.delete(key);
+        }
+        const startNo = effectiveStartNo();
+        const nextStaff = rotationStaff.find((person) => person.no >= startNo) || rotationStaff[0] || null;
+        latestState = buildState({
+          staff: allStaff,
+          activities,
+          sourceActivities,
+          sourceUnavailableByDay,
+          manualUnavailableByName,
+          semesterExcludedNames,
+          unavailableByDay,
+          assignments,
+          pinnedSlots,
+          vacationType,
+          vacationStart,
+          vacationEnd,
+          holidays,
+          nextStaff,
+          teachersPerDay
+        });
+        selectedStaffName = "";
+        refreshInteractiveOutput();
+        $("regenerateBtn").disabled = false;
+        $("saveStateBtn").disabled = false;
+        $("backupStateBtn").disabled = false;
+        $("copyTableBtn").disabled = false;
+        $("downloadXlsBtn").disabled = false;
+        $("downloadCsvBtn").disabled = false;
+        $("downloadSummaryXlsBtn").disabled = false;
+        $("downloadBtn").disabled = false;
+        $("printBtn").disabled = false;
+        const previous = findPreviousVacationRecord(vacationType);
+        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n시작 순번 ${startNo}번${previous && $("continueFromPrevious").checked ? `(${previous.label} 다음 순번 이어받음)` : ""}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
+      } catch (error) {
+        console.error(error);
+        setStatus(error.message || String(error), true);
+      }
+    });
+
+    onClick("regenerateBtn", regenerateCurrentAssignments);
+    onClick("saveStateBtn", saveCurrentStateToBrowser);
+    onClick("backupStateBtn", downloadBackup);
+    onClick("restoreBackupBtn", () => $("restoreBackupInput")?.click());
+    $("restoreBackupInput")?.addEventListener("change", async (event) => {
+      const file = event.target.files?.[0];
+      await restoreBackupFromFile(file);
+      event.target.value = "";
+    });
+
+    onClick("copyTableBtn", async () => {
+      rebuildExportHtml();
+      if (!latestTableHtml) return;
+      const plain = [...document.querySelectorAll("#resultTable tr")].map((tr) =>
+        [...tr.children].map((cell) => cell.innerText.replace(/\n/g, " ").trim()).join("\t")
+      ).join("\r\n");
+      const table = $("resultTable");
+      try {
+        if (table && document.queryCommandSupported?.("copy")) {
+          const range = document.createRange();
+          range.selectNode(table);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const ok = document.execCommand("copy");
+          if (!ok) throw new Error("copy command failed");
+        } else if (navigator.clipboard?.write && window.ClipboardItem) {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              "text/html": new Blob([`<!doctype html><html><body>${latestTableHtml}</body></html>`], { type: "text/html" }),
+              "text/plain": new Blob([plain], { type: "text/plain" })
+            })
+          ]);
+        } else if (document.queryCommandSupported?.("copy")) {
+          const holder = document.createElement("div");
+          holder.style.position = "fixed";
+          holder.style.left = "-9999px";
+          holder.innerHTML = latestTableHtml;
+          document.body.appendChild(holder);
+          const range = document.createRange();
+          range.selectNodeContents(holder);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const ok = document.execCommand("copy");
+          selection.removeAllRanges();
+          holder.remove();
+          if (!ok) throw new Error("copy command failed");
+        } else {
+          await navigator.clipboard.writeText(plain);
+        }
+        setStatus(`${$("status").textContent}\n표를 선택해서 복사했습니다. HWP 표의 첫 셀을 클릭한 뒤 붙여넣어 보세요.`);
+      } catch (error) {
+        console.error(error);
+        try {
+          await navigator.clipboard.writeText(plain);
+          setStatus("표 형식 복사가 막혀서 탭 구분 텍스트로 복사했습니다. HWP에서 안 나뉘면 화면의 표를 직접 드래그해 복사해 주세요.", true);
+        } catch {
+          setStatus("브라우저가 표 복사를 막았습니다. 화면의 표 전체를 드래그해서 Ctrl+C로 복사해 주세요.", true);
+        }
+      }
+    });
+
+    onClick("downloadBtn", () => {
+      rebuildExportHtml();
+      if (!latestDocumentHtml) return;
+      const blob = new Blob([fullHtml(latestDocumentHtml)], { type: "text/html;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "2026학년도 여름 휴가 중 교육활동 계획.html";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    onClick("downloadXlsBtn", () => {
+      rebuildExportHtml();
+      if (!latestTableHtml) return;
+      const xls = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #000; padding: 4px; font-family: "Malgun Gothic"; font-size: 10pt; mso-number-format:"\\@"; }
+    th { background: #e8ddef; text-align: center; font-weight: 700; }
+    td:nth-child(1), td:nth-child(2), td:nth-child(4) { text-align: center; }
+  </style>
+</head>
+<body>${latestTableHtml}</body>
+</html>`;
+      const blob = new Blob([xls], { type: "application/vnd.ms-excel;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "휴가중_교육활동계획_표.xls";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    function csvCell(value) {
+      const text = String(value ?? "");
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    }
+
+    function currentRowsForDownload() {
+      if (!latestState) return [];
+      const notesByDay = activityNotesByDay(
+        latestState.activities,
+        latestState.vacationStart,
+        latestState.vacationEnd,
+        latestState.holidays
+      );
+      const isTwoPerDay = Number(latestState.teachersPerDay) === 2;
+      const rows = [isTwoPerDay
+        ? ["월/일", "요일", "교육 활동 계획", "오전", "오후"]
+        : ["월/일", "요일", "교육 활동 계획", "근무교사"]];
+      for (const day of eachDay(latestState.vacationStart, latestState.vacationEnd)) {
+        const key = ymd(day);
+        const dateCell = `${day.getMonth() + 1}/${day.getDate()}`;
+        const weekdayCell = WEEKDAYS_KO[day.getDay()];
+        const noteCell = (notesByDay.get(key) || []).join("\n");
+        if (isTwoPerDay) {
+          const people = latestState.assignments.get(key) || [];
+          rows.push([dateCell, weekdayCell, noteCell, personName(people[0]), personName(people[1])]);
+        } else {
+          rows.push([
+            dateCell,
+            weekdayCell,
+            noteCell,
+            formattedAssignmentNames(latestState.assignments, key, latestState.teachersPerDay).join(", ")
+          ]);
+        }
+      }
+      return rows;
+    }
+
+    onClick("downloadCsvBtn", () => {
+      const rows = currentRowsForDownload();
+      if (!rows.length) return;
+      const csv = "\ufeff" + rows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "휴가중_교육활동계획_표.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    onClick("downloadSummaryXlsBtn", () => {
+      rebuildExportHtml();
+      if (!latestSummaryHtml) return;
+      const xls = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    table { border-collapse: collapse; }
+    th, td { border: 1px solid #000; padding: 4px; font-family: "Malgun Gothic"; font-size: 10pt; mso-number-format:"\\@"; }
+    th { background: #e8ddef; text-align: center; font-weight: 700; }
+    td:nth-child(1), td:nth-child(4), td:nth-child(7) { text-align: center; }
+  </style>
+</head>
+<body>${latestSummaryHtml}</body>
+</html>`;
+      const blob = new Blob([xls], { type: "application/vnd.ms-excel;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "교직원_근무순번_확인표.xls";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    $("printBtn").addEventListener("click", () => {
+      rebuildExportHtml();
+      const win = window.open("", "_blank");
+      if (!win) {
+        window.print();
+        return;
+      }
+      win.document.write(fullHtml(latestDocumentHtml));
+      win.document.close();
+      win.focus();
+      win.print();
+    });
+
+    loadSavedSettings();
+    updateInitialStatusFromCache();
+    renderSwapHistory();
+    if (sessionStorage.getItem(RESTORE_AUTOGEN_KEY) === "1") {
+      sessionStorage.removeItem(RESTORE_AUTOGEN_KEY);
+      setStatus("백업을 복원했습니다. 저장된 자료로 계획을 다시 생성합니다...");
+      $("generateBtn")?.click();
+    } else {
+      const cachedInput = loadInputCache();
+      if (cachedInput.xlsxRows && cachedInput.hwpxRows) {
+        setStatus("브라우저에 저장된 자료로 지난 계획을 불러오는 중입니다...");
+        $("generateBtn")?.click();
+      }
+    }
+    $("clearSwapHistoryBtn")?.addEventListener("click", clearSwapHistory);
+    ["vacationType", "vacationStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "continueFromPrevious"].forEach((id) => {
+      const input = $(id);
+      input?.addEventListener(id === "holidays" ? "input" : "change", () => {
+        if (id === "vacationType") applyVacationDateSettings($("vacationType").value);
+        saveSettings();
+        if (id === "vacationType") renderSwapHistory();
+      });
+    });
+  </script>
+</body>
+</html>
