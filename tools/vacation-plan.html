@@ -1443,13 +1443,22 @@
       return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     }
 
-    function parsePeriod(text, baseYear) {
+    // 연도 없이 적은 월·일은 휴가 시작일에 가장 가까운 해로 읽는다.
+    // 겨울방학(12.31.~1.31.)에 「1.1.」이라고 적으면 다음 해 1월 1일이 된다.
+    function dateNearVacation(month, day, vacationStart) {
+      const base = vacationStart instanceof Date ? vacationStart : new Date(Number(vacationStart), 0, 1);
+      const year = base.getFullYear();
+      const candidates = [year - 1, year, year + 1].map((y) => new Date(y, month - 1, day));
+      return candidates.reduce((best, item) => Math.abs(item - base) < Math.abs(best - base) ? item : best);
+    }
+
+    function parsePeriod(text, vacationStart) {
       const hits = [...String(text).matchAll(/(\d{1,2})\s*[.]\s*(\d{1,2})/g)];
       if (!hits.length) return [null, null];
-      const first = new Date(baseYear, Number(hits[0][1]) - 1, Number(hits[0][2]));
+      const first = dateNearVacation(Number(hits[0][1]), Number(hits[0][2]), vacationStart);
       const lastHit = hits[hits.length - 1];
-      const last = new Date(baseYear, Number(lastHit[1]) - 1, Number(lastHit[2]));
-      if (last < first) last.setFullYear(baseYear + 1);
+      const last = new Date(first.getFullYear(), Number(lastHit[1]) - 1, Number(lastHit[2]));
+      if (last < first) last.setFullYear(first.getFullYear() + 1);
       return [first, last];
     }
 
@@ -1484,7 +1493,7 @@
           day = new Date(Number(dotWithYear[1]), Number(dotWithYear[2]) - 1, Number(dotWithYear[3]));
           name = norm(dotWithYear[4]);
         } else if (dot) {
-          day = new Date(baseYear, Number(dot[1]) - 1, Number(dot[2]));
+          day = dateNearVacation(Number(dot[1]), Number(dot[2]), baseYear);
           name = norm(dot[3]);
         }
         if (day) holidays.set(ymd(day), name || "공휴일");
@@ -2400,7 +2409,7 @@
 
     function refreshActivitiesFromStorage() {
       if (!latestState) return;
-      const manual = buildManualActivities(latestState.vacationType, latestState.vacationStart.getFullYear());
+      const manual = buildManualActivities(latestState.vacationType, latestState.vacationStart);
       latestState.activities = [...(latestState.sourceActivities || []), ...manual];
     }
 
@@ -2991,9 +3000,9 @@
         const excludedNames = new Set(excludedNonTeachers.map((person) => person.name));
         const rotationStaff = $("includeAdmin").checked ? allStaff : allStaff.filter((person) => !isAdmin(person));
         const vacationType = $("vacationType").value;
-        const holidays = parseHolidays($("holidays").value, vacationStart.getFullYear());
-        const { activities: sourceActivities, unavailable } = splitSections(xlsxRows, vacationStart.getFullYear());
-        const manualActivities = buildManualActivities(vacationType, vacationStart.getFullYear());
+        const holidays = parseHolidays($("holidays").value, vacationStart);
+        const { activities: sourceActivities, unavailable } = splitSections(xlsxRows, vacationStart);
+        const manualActivities = buildManualActivities(vacationType, vacationStart);
         const activities = [...sourceActivities, ...manualActivities];
         const staffNames = allStaff.map((s) => s.name);
         // 파일(엑셀)에서 파싱된 근무 제외일은 sourceUnavailableByDay로 남겨두고, 수동 설정(manualUnavailableByName)이
