@@ -36,6 +36,39 @@ function bodyLinks(tool) {
     + `<a href="/" style="${a}">아나!에서 다른 도구 보기 →</a> · ${feedbackLink(tool, a)}</div>`;
 }
 
+// 화면마다 오른쪽 아래에 따라다니는 「의견 보내기」 버튼을 붙인다. 휴대폰(좁은 화면)에서는 떠 있지 않고 본문 맨 아래에 놓는다.
+// 주소 → 의견 보내기에서 미리 선택될 도구 이름(index.html의 도구 이름과 같게 쓴다). 없으면 경로 앞부분으로 정한다.
+const FEEDBACK_TOOLS = {
+  '/forClass/omr-grader': 'OMR 서술형 채점 도구',
+  '/forClass/argument-writing-grader': '글쓰기 채점표',
+  '/forClass/logical-speaking-grader': '말하기 채점표',
+  '/forClass/논리적인 말하기 수행평가 돌려돌려돌림판': '발표 순서 돌림판',
+};
+function feedbackToolFor(pathname) {
+  let path = pathname;
+  try { path = decodeURIComponent(pathname); } catch {}
+  path = path.replace(/\.html$/, '');
+  if (FEEDBACK_TOOLS[path]) return FEEDBACK_TOOLS[path];
+  if (path.startsWith('/forClass')) return FORCLASS;
+  if (path.startsWith('/dida-releases')) return '디다';
+  if (path.startsWith('/jjirashy')) return '찌라시 스티커 생성기';
+  return '';
+}
+// 화면(HTML)일 수 있는 주소: 끝이 / 이거나 .html 이거나 확장자가 없다.
+const isPagePath = pathname => /(\/|\.html|\/[^./]+)$/.test(pathname);
+// 화면 전체를 쓰는 채점 도구는 휴대폰에서 본문 맨 아래가 보이지 않는다. OMR 채점 도구는 「메뉴」에 같은 링크를 따로 두었다.
+function floatingFeedback(tool) {
+  const href = `/request?tool=${encodeURIComponent(tool)}`;
+  const mobile = 'position:static;display:flex;width:max-content;margin:28px auto 24px;box-shadow:none';
+  return '<style>'
+    + '.aanah-fb{position:fixed;right:18px;bottom:18px;z-index:70;display:inline-flex;align-items:center;gap:6px;padding:10px 15px;border:1px solid #245a9f;border-radius:999px;background:#245a9f;color:#fff!important;font:800 14px/1.2 system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;text-decoration:none!important;letter-spacing:0;box-shadow:0 8px 22px rgba(36,90,159,.28);opacity:.94;transition:background .15s,transform .15s,opacity .15s}'
+    + '.aanah-fb:hover{opacity:1;background:#1d4c88;transform:translateY(-1px)}'
+    + `@media (max-width:640px){.aanah-fb{${mobile}}}`
+    + '@media print{.aanah-fb{display:none!important}}'
+    + '</style>'
+    + `<a class="aanah-fb" href="${href}" target="_blank" rel="noopener" title="아나!에 의견 보내기"><span aria-hidden="true">💬</span><span>의견 보내기</span></a>`;
+}
+
 const PASS_REQUEST_HEADERS = ['accept', 'accept-language', 'if-none-match', 'if-modified-since', 'range'];
 const DROP_RESPONSE_HEADERS = ['set-cookie', 'via', 'x-github-request-id', 'x-fastly-request-id', 'x-served-by', 'x-cache', 'x-cache-hits', 'x-timer', 'x-proxy-cache'];
 
@@ -56,10 +89,12 @@ export async function onRequest({ request, next }) {
   }
 
   const spot = AANAH_LINK_PAGES[url.pathname];
+  const fbTool = isPagePath(url.pathname) ? feedbackToolFor(url.pathname) : '';
+  const rewrite = Boolean(spot || fbTool);
   const headers = new Headers();
   for (const name of PASS_REQUEST_HEADERS) {
     // 링크를 붙이는 페이지는 브라우저 캐시 확인(304)을 넘기지 않는다. 넘기면 링크 없는 옛 사본이 계속 쓰인다.
-    if (spot && (name === 'if-none-match' || name === 'if-modified-since' || name === 'range')) continue;
+    if (rewrite && (name === 'if-none-match' || name === 'if-modified-since' || name === 'range')) continue;
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
@@ -81,17 +116,20 @@ export async function onRequest({ request, next }) {
     if (target.origin === UPSTREAM) response.headers.set('location', target.pathname + target.search + target.hash);
   }
 
-  if (spot && response.status === 200 && (response.headers.get('content-type') || '').includes('text/html')) {
+  if (rewrite && response.status === 200 && (response.headers.get('content-type') || '').includes('text/html')) {
     response.headers.delete('etag');
     response.headers.delete('last-modified');
     response.headers.delete('content-length');
-    let done = false;
+    let done = !spot;
     const rewriter = new HTMLRewriter();
-    if (spot.spot === 'footer') {
+    if (spot?.spot === 'footer') {
       rewriter.on('footer .wrap', { element(el) { if (!done) { el.append(footerLinks(spot.tool), { html: true }); done = true; } } });
     }
     // footer를 못 찾았거나 'body'면 본문 맨 아래에 붙인다.
-    rewriter.on('body', { element(el) { el.onEndTag(end => { if (!done) { end.before(bodyLinks(spot.tool), { html: true }); done = true; } }); } });
+    rewriter.on('body', { element(el) { el.onEndTag(end => {
+      if (!done) { end.before(bodyLinks(spot.tool), { html: true }); done = true; }
+      if (fbTool) end.before(floatingFeedback(fbTool), { html: true });
+    }); } });
     return rewriter.transform(response);
   }
   return response;
