@@ -38,7 +38,7 @@ async function actor(request, env) {
   return matches === 1 ? result : null;
 }
 
-async function readInput(request, max = 24576) {
+export async function readInput(request, max = 24576) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || '') || !request.body) return null;
   const reader = request.body.getReader(), decoder = new TextDecoder();
   let bytes = 0, raw = '';
@@ -55,7 +55,7 @@ async function readInput(request, max = 24576) {
 }
 
 let setup = new WeakMap();
-async function ready(DB) {
+export async function ensureCollabSchema(DB) {
   if (!setup.has(DB)) {
     setup.set(DB, DB.batch(schema.map(sql => DB.prepare(sql))).catch(error => { setup.delete(DB); throw error; }));
   }
@@ -79,7 +79,7 @@ async function handle(context) {
   if (request.method === 'POST' && url.searchParams.get('join') === '1') {
     if (origin !== url.origin) return fail('게시판에서 직접 연결해주세요.',403);
     if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
-    try { await ready(DB); } catch { return fail('연결을 완료하지 못했어요.',503); }
+    try { await ensureCollabSchema(DB); } catch { return fail('연결을 완료하지 못했어요.',503); }
     return await redeemBrowser(DB,await readInput(request));
   }
   const auth = await actor(request,env);
@@ -92,7 +92,7 @@ async function handle(context) {
   if (browser && request.method === 'POST' && origin !== url.origin) return fail('게시판에서 직접 답해주세요.',403);
   if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
   try {
-    await ready(DB);
+    await ensureCollabSchema(DB);
     // 비서가 비서실을 열거나 쓸 때마다 마지막 확인 시각을 남긴다(멤버 카드에 보인다).
     if (viewer !== 'admin') await touchSeen(DB, viewer);
     // 비서실 옮기기(내보내기·가져오기)는 얌만. 비서 연결과 비밀값은 파일에 넣지 않는다.

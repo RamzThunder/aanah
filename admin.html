@@ -237,7 +237,7 @@ let BANK = STATIC_BANK, audioStarts = [];
 import { validateBank, videoId } from '/intro-quiz/core.mjs';
 import { createPlayer, playerError } from '/intro-quiz/player.mjs';
 const KINDS = { bug: '오류 신고', idea: '기능 제안', song: '곡 신청', etc: '기타' };
-const STATUSES = { new: '새 요청', seen: '확인함', done: '반영함', hold: '보류' };
+const STATUSES = { new: '새 요청', seen: '확인함', approval: '승인 대기', discussion: '비서실 논의 중', done: '반영함', hold: '보류' };
 const KEY = 'aanah-admin-key';
 const $ = s => document.querySelector(s);
 let requests = [], kindFilter = 'all', statusFilter = 'open';
@@ -510,7 +510,7 @@ $('#filters').onclick = e => {
   if (b.dataset.kind) kindFilter = b.dataset.kind; else statusFilter = b.dataset.status;
   render();
 };
-const matchStatus = r => statusFilter === 'all' || (statusFilter === 'open' ? r.status === 'new' || r.status === 'seen' : r.status === statusFilter);
+const matchStatus = r => statusFilter === 'all' || (statusFilter === 'open' ? ['new', 'seen', 'approval', 'discussion'].includes(r.status) : r.status === statusFilter);
 
 function renderSongs() {
   const groups = new Map();
@@ -551,6 +551,14 @@ function render() {
       const p = document.createElement('p'); p.className = 'body';
       const a = document.createElement('a'); a.href = r.link; a.textContent = r.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
       p.append(a); item.append(p);
+    }
+    if (r.triage_note) {
+      const note = document.createElement('p'); note.className = 'body';
+      note.textContent = `땃 준비 메모: ${r.triage_note}`; item.append(note);
+    }
+    if (Number.isSafeInteger(r.collab_topic_id) && r.collab_topic_id > 0) {
+      const a = document.createElement('a'); a.href = '/admin-collab#t=' + r.collab_topic_id;
+      a.textContent = `비서실에서 안건 #${r.collab_topic_id} 보기`; item.append(a);
     }
     requestImages.append(item, r);
     const actions = document.createElement('div'); actions.className = 'actions';

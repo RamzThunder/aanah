@@ -10,8 +10,9 @@ export async function onRequest({ request, env }) {
   const DB = await db(env);
 
   if (request.method === 'GET') {
-    const { results } = await DB.prepare(`SELECT id, created_at, kind, tool, title, body, link, contact, status
-      FROM requests ORDER BY created_at DESC LIMIT 1000`).all();
+    const { results } = await DB.prepare(`SELECT r.id, r.created_at, r.kind, r.tool, r.title, r.body, r.link, r.contact, r.status,
+      t.note AS triage_note, t.collab_topic_id
+      FROM requests r LEFT JOIN request_triage t ON t.request_id=r.id ORDER BY r.created_at DESC LIMIT 1000`).all();
     const {results: images} = await DB.prepare(`SELECT l.request_id, i.id, i.mime, i.byte_size FROM request_image_links l
       JOIN request_images i ON i.id = l.image_id
       WHERE l.request_id IN (SELECT id FROM requests ORDER BY created_at DESC LIMIT 1000) ORDER BY i.id`).all();
