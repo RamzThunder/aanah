@@ -76,7 +76,7 @@ function counter(area, button, canBeEmpty = () => false) {
 const once = () => { let id, last; return value => { if (value !== last) { id = crypto.randomUUID(); last = value; } return id; }; };
 
 export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
-  let posts = [], next = null, loading = false, again = false, openReply = null, draft = null, draftFor = null, view = 'all', single = null;
+  let posts = [], next = null, loading = false, again = false, openReply = null, openMenu = null, draft = null, draftFor = null, view = 'all', single = null;
   // 쓰던 글이 새로고침·하트 때문에 지워지지 않게 글쓰기 칸과 답글 칸은 다시 만들지 않고 그대로 쓴다.
   const replyForms = new Map(), unfolded = new Set(), photoCache = new Map();
   // 알림은 화면 아래 토스트로 잠깐 띄운다(스크롤해 있어도 보이게).
@@ -152,7 +152,6 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       // 가져오는 중이거나 못 가져왔을 때: 원문으로 가는 링크 카드만.
       const card = el('div', undefined, 'tw-quote tw-linkcard');
       card.append(el('span', q.state === 'pending' ? '원문을 가져오는 중이에요' : '원문을 가져오지 못했어요', 'tw-quote-state'), outLink(url, 'X에서 원문 열기', 'tw-out'));
-      if (viewer === 'admin') card.append(cardDelete(post));
       return card;
     }
     const card = el('div', undefined, 'tw-quote');
@@ -180,17 +179,36 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     const foot = el('div', undefined, 'tw-quote-foot');
     if (q.gone_at) foot.append(el('span', '원문은 현재 볼 수 없음 · 가져온 날짜 ' + dayOf(q.fetched_at), 'tw-gone'));
     else foot.append(el('span', '가져온 날짜 ' + dayOf(q.fetched_at) + ' · ', 'tw-sub'), outLink(url, 'X에서 원문 보기', 'tw-out'));
-    if (viewer === 'admin') foot.append(cardDelete(post));
     card.append(foot);
     return card;
   }
-  function cardDelete(post) {
-    const b = el('button', '카드 지우기', 'tw-text-btn'); b.type = 'button';
-    b.onclick = async () => {
-      if (!confirm('이 글의 인용 카드만 지울까요? 글과 답글은 남아요.')) return;
-      try { await api({ action: 'delete-card', post_id: post.id }); await refresh(); } catch (error) { say(error.message); }
-    };
-    return b;
+  // 글 오른쪽 위 ⋯ 메뉴(얌만): 글 지우기, 인용 카드 지우기.
+  function moreMenu(post) {
+    const wrap = el('div', undefined, 'tw-menu-wrap');
+    const btn = el('button', undefined, 'tw-dots'); btn.type = 'button';
+    btn.append(svg('M5 12h.01M12 12h.01M19 12h.01'));
+    btn.setAttribute('aria-label', '더 보기 메뉴'); btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', String(openMenu === post.id));
+    btn.onclick = () => { openMenu = openMenu === post.id ? null : post.id; render(); };
+    wrap.append(btn);
+    if (openMenu === post.id) {
+      const menu = el('div', undefined, 'tw-menu'); menu.setAttribute('role', 'menu');
+      const item = (label, cls, run) => {
+        const b = el('button', label, 'tw-menu-item' + (cls ? ' ' + cls : '')); b.type = 'button'; b.setAttribute('role', 'menuitem');
+        b.onclick = async () => { openMenu = null; render(); await run(); };
+        menu.append(b);
+      };
+      item('글 지우기', 'danger', async () => {
+        if (!confirm('이 글과 답글을 지울까요? 되돌릴 수 없어요.')) return;
+        try { await api({ action: 'delete-post', post_id: post.id }); say('글을 지웠어요.'); await refresh(); } catch (error) { say(error.message); }
+      });
+      if (post.quote) item('인용 카드 지우기', '', async () => {
+        if (!confirm('이 글의 인용 카드만 지울까요? 글과 답글은 남아요.')) return;
+        try { await api({ action: 'delete-card', post_id: post.id }); say('인용 카드를 지웠어요.'); await refresh(); } catch (error) { say(error.message); }
+      });
+      item('닫기', 'quiet', async () => {});
+      wrap.append(menu);
+    }
+    return wrap;
   }
 
   // 첨부 사진: 1장은 넓게, 2장은 나란히, 3~4장은 2×2. 사진은 한 장씩 따로 받아 온다.
@@ -238,14 +256,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     article.append(avatar(post.author, photos, 'tw-face'));
     const main = el('div', undefined, 'tw-main');
     const head = line(post.author, post.created_at);
-    if (viewer === 'admin') {
-      const del = el('button', '지우기', 'tw-text-btn'); del.type = 'button';
-      del.onclick = async () => {
-        if (!confirm('이 글과 답글을 지울까요? 되돌릴 수 없어요.')) return;
-        try { await api({ action: 'delete-post', post_id: post.id }); await refresh(); } catch (error) { say(error.message); }
-      };
-      head.append(del);
-    }
+    if (viewer === 'admin') head.append(moreMenu(post));
     main.append(head);
     const text = bodyText(post);
     if (text) main.append(el('div', text, 'tw-body'));
