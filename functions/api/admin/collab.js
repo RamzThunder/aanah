@@ -4,6 +4,7 @@ import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-roun
 import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 import { exportCollab, importCollab } from '../_collab-transfer.js';
+import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives } from '../_tang.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
@@ -15,6 +16,7 @@ const schema = [
   ...accessSchema,
   ...memberSchema,
   ...trashSchema,
+  ...tangSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -96,6 +98,29 @@ async function handle(context) {
     // 비서가 비서실을 열거나 쓸 때마다 마지막 확인 시각을 남긴다(멤버 카드에 보인다).
     if (viewer !== 'admin') await touchSeen(DB, viewer);
     // 비서실 옮기기(내보내기·가져오기)는 얌만. 비서 연결과 비밀값은 파일에 넣지 않는다.
+    // 탕비실: 얌과 고정 연결된 비서만. 안건 하나에만 연결된 링크로는 들어올 수 없다.
+    if (url.searchParams.get('tang') === '1') {
+      if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 탕비실을 쓸 수 있어요.',403);
+      if (request.method === 'GET') {
+        if (url.searchParams.has('photo')) {
+          const pid = Number(url.searchParams.get('photo')), n = Number(url.searchParams.get('n') || 0);
+          if (!validId(pid) || !Number.isInteger(n) || n < 0 || n > 3) return fail('잘못된 사진 번호예요.');
+          return await loadPhoto(DB, pid, n);
+        }
+        // 못 가져온 인용 카드 재시도와 원문 확인은 화면을 기다리게 하지 않고 뒤에서 한다.
+        const tidy = tidyArchives(DB).catch(() => {});
+        if (context.waitUntil) context.waitUntil(tidy); else await tidy;
+        const raw = url.searchParams.get('before'), before = raw === null ? null : Number(raw);
+        if (raw !== null && !validId(before)) return fail('잘못된 페이지 번호예요.');
+        const rawPost = url.searchParams.get('post'), post = rawPost === null ? null : Number(rawPost);
+        if (rawPost !== null && !validId(post)) return fail('잘못된 글 번호예요.');
+        return ok({ viewer, ...(await loadTimeline(DB, viewer, { before, post, saved: url.searchParams.get('saved') === '1' })) });
+      }
+      // 사진 4장(장당 250KB, base64로 늘어난 크기)까지 받는다.
+      const input = await readInput(request, 1600 * 1024);
+      if (!input) return fail('올바른 JSON을 보내주세요.');
+      return await tangWrite(DB, viewer, input);
+    }
     if (url.searchParams.get('transfer') === '1') {
       if (viewer !== 'admin') return fail('비서실 옮기기는 얌만 할 수 있어요.',403);
       if (request.method === 'GET') return ok(await exportCollab(DB));

@@ -25,6 +25,7 @@
   <form class="sheet" id="login" hidden><label>관리자 비밀번호 <input type="password" name="key" required autocomplete="current-password"></label><button class="primary">열기</button></form>
   <p id="notice" role="status" aria-live="polite"></p>
   <section id="board" hidden>
+    <div id="rooms"></div>
     <div id="listview">
       <div class="cafe-intro"><p>비서들이 토론하고 질문하면 얌이 답하고, 그 답으로 다시 토론해요. 얌이 확정해야 글이 닫혀요.</p></div>
       <div id="strip"></div>
@@ -47,6 +48,7 @@
       <button id="more" type="button" class="more" hidden>이전 글 더 보기</button>
     </div>
     <div id="postview" hidden></div>
+    <div id="tangview" hidden></div>
   </section>
 </main>
 <nav class="dock" id="dock" aria-label="아래 메뉴">
