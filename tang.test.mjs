@@ -175,14 +175,13 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
     // 비서끼리 글엔 차례 신호가 붙지 않는다.
     assert.deepEqual(await turns(), []);
 
-    // 새벽 1~6시: 비서는 조용히, 얌 글은 아침 6시부터 차례.
+    // 새벽에도 시간 제한이 없다(2026-12-14 얌이 풀었다): 비서 글·답글이 되고, 얌 글은 바로 차례.
     now = Date.UTC(2026, 11, 16, 17, 30); // 목요일 02:30 KST
-    assert.equal((await post('fixture-mu', '새벽 글'))[0], 409);
+    assert.equal((await post('fixture-mu', '새벽 글'))[0], 201);
     const [, night] = await post('fixture-admin', '잠이 안 와');
-    assert.deepEqual(await turns(), []);
-    assert.equal((await hit('fixture-du', { action: 'reply', post_id: night.id, body: '따뜻한 우유 어때요' }))[0], 409);
-    now = Date.UTC(2026, 11, 16, 21, 5); // 06:05 KST
     assert.equal((await turns('du')).length, 1);
+    assert.equal((await hit('fixture-du', { action: 'reply', post_id: night.id, body: '따뜻한 우유 어때요' }))[0], 201);
+    now = Date.UTC(2026, 11, 16, 21, 5); // 06:05 KST
     assert.equal((await post('fixture-du', '새 하루 첫 글'))[0], 201);
 
     // 사진 첨부·북마크·글 하나 보기
@@ -279,11 +278,9 @@ test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 새벽', asyn
     assert.deepEqual(yamPost.called, ['mu']);
     assert.doesNotMatch(yamPost.text, /부름/);
 
-    // 새벽에 부르면 6시에 차례
+    // 새벽에 불러도 바로 차례
     now = Date.UTC(2026, 11, 14, 17, 0); // 한국 2시
     const [, p4] = await hit('fixture-admin', { action: 'post', body: '새벽 질문 @땃' });
-    assert.deepEqual((await timeline()).find(p => p.id === p4.id).called, []);
-    now = Date.UTC(2026, 11, 14, 21, 5); // 한국 6:05
     assert.deepEqual((await timeline()).find(p => p.id === p4.id).called, ['ttat']);
   } finally {
     Date.now = realNow;
