@@ -1,5 +1,5 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
-import { accessSchema, browserActor, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
+import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
@@ -57,7 +57,15 @@ async function ready(DB) {
   await setup.get(DB);
 }
 
-export async function onRequest({ request, env }) {
+export async function onRequest(context) {
+  const res = await handle(context);
+  // 비서 고정 연결은 쓸 때마다 자동으로 연장된다.
+  if (context.renew) res.headers.append('Set-Cookie', context.renew);
+  return res;
+}
+
+async function handle(context) {
+  const { request, env } = context;
   if (env.COLLAB_ENABLED !== '1') return fail('협업함이 아직 열리지 않았어요.', 503);
   if (!['GET', 'POST'].includes(request.method)) return fail('지원하지 않는 요청이에요.', 405);
   const url = new URL(request.url), origin = request.headers.get('origin');
@@ -71,6 +79,7 @@ export async function onRequest({ request, env }) {
   const auth = await actor(request,env);
   const browser = !request.headers.has('authorization') && !auth ? await browserActor(request,DB) : null;
   const runner = request.headers.has('authorization') && !auth ? await runnerActor(request,DB) : null;
+  if (browser?.renew) context.renew = browser.renew;
   const roleScope = browser || runner;
   const viewer = auth || roleScope?.role;
   if (!viewer) return fail('협업함에 접근할 권한이 없어요.',401);
@@ -88,9 +97,13 @@ export async function onRequest({ request, env }) {
         where = 'WHERE ' + match.sql;
         bindings.push(...match.args);
       }
-      if (roleScope) {
+      if (roleScope?.topic_id) {
         where += (where ? ' AND ' : 'WHERE ') + 't.id=?';
         bindings.push(roleScope.topic_id);
+      } else if (roleScope) {
+        // 고정 연결된 비서는 자기가 참가한 안건만 본다.
+        where += (where ? ' AND ' : 'WHERE ') + 'EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?)';
+        bindings.push(roleScope.role);
       }
       const rawBefore = query.get('before');
       if (rawBefore !== null) {
@@ -99,7 +112,7 @@ export async function onRequest({ request, env }) {
         where += (where ? ' AND ' : 'WHERE ') + 't.id < ?';
         bindings.push(before);
       }
-      const { results } = await DB.prepare('SELECT t.* FROM collab_topics t LEFT JOIN collab_rounds d ON d.topic_id=t.id ' + where + ' ORDER BY t.id DESC LIMIT 26').bind(...bindings).all();
+      const { results } = await DB.prepare('SELECT t.* FROM collab_topics t LEFT JOIN collab_loops d ON d.topic_id=t.id ' + where + ' ORDER BY t.id DESC LIMIT 26').bind(...bindings).all();
       const shown = results.slice(0, 25);
       const { results: replies } = shown.length ? await DB.prepare(
         'SELECT id,topic_id,created_at,author,body FROM collab_replies WHERE topic_id IN (' + shown.map(() => '?').join(',') + ') ORDER BY id'
@@ -114,19 +127,25 @@ export async function onRequest({ request, env }) {
         const thread = byTopic.get(t.id) || [], assignees = JSON.parse(t.assignees);
         const waiting = assignees.filter(a => !thread.some(reply => reply.author === a));
         const d = rounds.get(t.id);
-        const round = d ? { ...d, final_text: d.final_text ? JSON.parse(d.final_text) : null } : null;
+        const round = d || null;
         return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : waiting, replies: thread, round,
           status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round || waiting.length ? 'waiting' : 'review' };
       });
-      return ok({ viewer, topics, next_before: results.length > shown.length ? shown.at(-1).id : null });
+      const body = { viewer, topics, next_before: results.length > shown.length ? shown.at(-1).id : null };
+      if (viewer === 'admin') body.agents = await agentSummary(DB);
+      return ok(body);
     }
 
     const input = await readInput(request);
     if (!input) return fail('올바른 JSON을 보내주세요.');
     const { action, id, request_id } = input;
     const at = Date.now();
-    if (roleScope && (Number(roleScope.topic_id)!==id || !['round-entry','synthesize'].includes(action))) {
+    if (roleScope && ((roleScope.topic_id && Number(roleScope.topic_id)!==id) || !['round-entry','synthesize'].includes(action))) {
       return fail('연결된 안건의 본인 차례에만 답할 수 있어요.',403);
+    }
+    if (['agent-invite','agent-revoke'].includes(action)) {
+      if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
+      return await manageAgent(DB,input,at);
     }
     if (['invite-browser','revoke-browser','register-runner'].includes(action)) {
       if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
@@ -146,7 +165,7 @@ export async function onRequest({ request, env }) {
       return ok({ id: topic.id }, 201);
     }
     if (!validId(id)) return fail('잘못된 안건 번호예요.');
-    if (['start-round','round-entry','synthesize'].includes(action)) return await roundWrite(DB,viewer,input,at);
+    if (['start-round','round-entry','synthesize','answer'].includes(action)) return await roundWrite(DB,viewer,input,at);
     if (action === 'reply') {
       const body = text(input.body, 3000);
       if (!body || !idKey(request_id)) return fail('답변 내용을 확인해주세요.');
@@ -166,8 +185,9 @@ export async function onRequest({ request, env }) {
       if (viewer !== 'admin') return fail('결정은 관리자만 저장할 수 있어요.', 403);
       const decision = text(input.decision, 1600);
       if (!decision) return fail('결정 내용을 입력해주세요.');
-      const result = await DB.prepare("UPDATE collab_topics SET decision=?, decided_at=? WHERE id=? AND decision IS NULL AND NOT EXISTS (SELECT 1 FROM collab_rounds d WHERE d.topic_id=collab_topics.id AND d.phase<>'complete')").bind(decision, at, id).run();
-      return result.meta.changes === 1 ? ok({ id }) : fail('아직 토론 중이거나, 이미 결정했거나, 없는 안건이에요.', 409);
+      // 확정은 얌만, 어느 단계에서든 할 수 있다. 확정해야만 안건이 닫힌다.
+      const result = await DB.prepare("UPDATE collab_topics SET decision=?, decided_at=? WHERE id=? AND decision IS NULL").bind(decision, at, id).run();
+      return result.meta.changes === 1 ? ok({ id }) : fail('이미 확정했거나 없는 안건이에요.', 409);
     }
     return fail('지원하지 않는 동작이에요.');
   } catch {

@@ -101,7 +101,7 @@ test('an existing topic proceeds through private drafts, cross-review and one sy
   assert.equal(legacy.status,201);
   assert.equal((await call('mu',{action:'start-round',id,lead:'ttat'})).status,403);
   assert.equal((await call('admin',{action:'start-round',id,lead:'ttat'})).data.phase,'draft');
-  assert.equal((await call('admin',{action:'decide',id,decision:'너무 이른 결정'})).status,409);
+  // 확정은 얌이 어느 단계에서든 할 수 있다(아래 반복 라운드 테스트에서 확인).
   const draft=(actor)=>({action:'round-entry',id,phase:'draft',body:'추천 초안: '+actor,request_id:'draft-test-'+actor});
   const review=(actor,peer)=>({action:'round-entry',id,phase:'review',peer,body:'다른 초안을 검토하고 제안 수정: '+actor,request_id:'review-test-'+actor});
   assert.equal((await call('mu',draft('mu'))).data.phase,'draft');
@@ -182,5 +182,135 @@ test('agent browser invites and runner keys are one-topic scoped and revocable',
   assert.equal((await call({action:'start-round',id:two,lead:'ttat'},{bearer})).status,403);
   assert.equal((await call({action:'revoke-browser',id:one,role:'ttat'},{admin:true})).status,200);
   assert.equal((await call(null,{bearer})).status,401);
+  sql.close();
+});
+
+test('rounds repeat: synthesis asks 얌, 얌 answers, next round opens, only 확정 closes', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'admin',COLLAB_ENABLED:'1'};
+  for (const actor of ['mu','du','ttat']) env['COLLAB_'+actor.toUpperCase()+'_SHA256']=await sha256(actor);
+  async function call(actor,input,q=''){
+    const r=await onRequest({env,request:new Request('https://example.test/api/admin/collab'+q,{
+      method:input?'POST':'GET',headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:input?JSON.stringify(input):undefined})});
+    return {status:r.status,data:await r.json()};
+  }
+  const topics=async (actor,q='')=>(await call(actor,null,q)).data.topics;
+  const id=(await call('admin',{action:'create',title:'함정 카드',body:'함정을 시대별로?',assignees:['du','ttat'],request_id:'loop-create-1'})).data.id;
+  assert.equal((await call('admin',{action:'start-round',id,lead:'ttat'})).data.round,1);
+  async function playRound(n,lead){
+    const tag='r'+n;
+    for (const a of ['du','ttat']) await call(a,{action:'round-entry',id,phase:'draft',body:tag+' 초안 '+a,request_id:'draft-'+tag+'-'+a});
+    assert.equal((await call('du',{action:'round-entry',id,phase:'review',peer:'ttat',body:tag+' 검토',request_id:'review-'+tag+'-du'})).data.phase,'review');
+    assert.equal((await call('ttat',{action:'round-entry',id,phase:'review',peer:'du',body:tag+' 검토',request_id:'review-'+tag+'-ttat'})).data.phase,'synthesis');
+    const synth={action:'synthesize',id,recommendation:tag+' 권고',reasons:'이유',tests:'테스트',request_id:'synth-'+tag};
+    assert.equal((await call(lead,synth)).status,400); // 질문 없이는 안 됨
+    const done=await call(lead,{...synth,question:tag+' 질문: 시대마다 하나씩 둘까요?'});
+    assert.equal(done.data.phase,'complete');
+    assert.equal((await call(lead,{...synth,question:'다시'})).data.phase,'complete'); // 같은 요청 재시도
+  }
+  await playRound(1,'ttat');
+  let [mine]=await topics('admin','?mine=1');
+  assert.equal(mine.status,'review');
+  assert.deepEqual(mine.round.waiting,['admin']);
+  assert.match(mine.round.question,/r1 질문/);
+  assert.deepEqual(await topics('du','?mine=1'),[]);
+  // 비서는 얌 대신 답할 수 없다
+  assert.equal((await call('du',{action:'answer',id,body:'내가 답함',request_id:'answer-bad-01'})).status,403);
+  const answer={action:'answer',id,body:'시대마다 하나씩, 대신 1940년대는 빼자',lead:'du',request_id:'answer-r1-01'};
+  const opened=await call('admin',answer);
+  assert.equal(opened.data.round,2);
+  assert.equal(opened.data.phase,'draft');
+  assert.equal((await call('admin',answer)).data.round,2); // 재시도해도 라운드가 두 번 열리지 않음
+  assert.equal((await call('admin',{...answer,request_id:'answer-r1-02'})).status,409);
+  // 다음 라운드: 지난 라운드와 얌 답이 보이고, 지금 라운드 남의 초안은 안 보인다
+  let [du]=await topics('du','?mine=1');
+  assert.equal(du.round.round_no,2);
+  assert.equal(du.round.lead,'du');
+  assert.equal(du.round.rounds[0].answer.body,answer.body);
+  assert.equal(du.round.rounds[0].entries.length,4);
+  assert.match(du.round.rounds[0].final_text.question,/r1 질문/);
+  await call('ttat',{action:'round-entry',id,phase:'draft',body:'r2 초안 ttat',request_id:'draft-r2-ttat'});
+  [du]=await topics('du');
+  assert.equal(du.round.entries.length,0);
+  assert.deepEqual(du.round.waiting,['du']);
+  await call('du',{action:'round-entry',id,phase:'draft',body:'r2 초안 du',request_id:'draft-r2-du'});
+  for (const [a,p] of [['du','ttat'],['ttat','du']]) await call(a,{action:'round-entry',id,phase:'review',peer:p,body:'r2 검토',request_id:'review-r2-'+a});
+  assert.equal((await call('ttat',{action:'synthesize',id,recommendation:'x',reasons:'y',tests:'z',question:'q',request_id:'synth-r2-bad'})).status,403);
+  assert.equal((await call('du',{action:'synthesize',id,recommendation:'r2 권고',reasons:'y',tests:'z',question:'r2 질문',request_id:'synth-r2'})).data.phase,'complete');
+  [mine]=await topics('admin','?mine=1');
+  assert.equal(mine.round.rounds.length,2);
+  assert.equal(mine.round.final_text.recommendation,'r2 권고');
+  // 공개 차례 주소: 제목·내용 없이 누구 차례인지만
+  const { onRequest: turns } = await import('./functions/api/collab-turns.js');
+  const feed=async q=>(await turns({env,request:new Request('https://example.test/api/collab-turns'+q)})).json();
+  const all=await feed('');
+  assert.deepEqual(all.turns.map(t=>[t.id,t.round,t.phase,t.waiting]),[[id,2,'complete',['admin']]]);
+  assert.equal(JSON.stringify(all).includes('함정'),false);
+  assert.deepEqual((await feed('?for=du')).turns,[]);
+  // 확정해야만 닫힌다
+  assert.equal((await call('admin',{action:'decide',id,decision:'시대별 함정 하나'})).status,200);
+  assert.equal((await call('admin',{...answer,request_id:'answer-after-close'})).status,409);
+  assert.deepEqual(await topics('admin','?mine=1'),[]);
+  assert.deepEqual((await feed('')).turns,[]);
+  sql.close();
+});
+
+test('legacy pilot rounds are copied into round 1 without touching the old tables', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'admin',COLLAB_ENABLED:'1'};
+  sql.exec(`CREATE TABLE collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id));
+    CREATE TABLE collab_rounds (topic_id INTEGER PRIMARY KEY REFERENCES collab_topics(id), lead TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase IN ('draft','review','synthesis','complete')), started_at INTEGER NOT NULL, final_at INTEGER, final_text TEXT, final_request_id TEXT);
+    CREATE TABLE collab_round_entries (topic_id INTEGER NOT NULL REFERENCES collab_rounds(topic_id), phase TEXT NOT NULL CHECK(phase IN ('draft','review')), author TEXT NOT NULL, peer TEXT, body TEXT NOT NULL, request_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(topic_id,phase,author)) WITHOUT ROWID;
+    INSERT INTO collab_topics VALUES (7,1,'admin','첫 공격권','미션 5개?','["du","mu","ttat"]',NULL,NULL,'legacy-topic');
+    INSERT INTO collab_rounds VALUES (7,'ttat','complete',1,5,'{"recommendation":"5개","reasons":"참여","tests":"사용률","open_question":"함정은?"}','legacy-final-1');
+    INSERT INTO collab_round_entries VALUES (7,'draft','du',NULL,'듀 초안','d1',2),(7,'review','mu','du','뮤 검토','r1',3);`);
+  const r=await onRequest({env,request:new Request('https://example.test/api/admin/collab?mine=1',{headers:{authorization:'Bearer admin'}})});
+  const [t]=(await r.json()).topics;
+  assert.equal(t.round.round_no,1);
+  assert.equal(t.round.phase,'complete');
+  assert.equal(t.round.rounds[0].entries.length,2);
+  assert.equal(t.round.final_text.recommendation,'5개');
+  assert.equal(t.round.question,'함정은?');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM collab_round_entries').get().n,2);
+  assert.equal(sql.prepare('SELECT phase FROM collab_rounds').get().phase,'complete');
+  sql.close();
+});
+
+test('one fixed agent link connects the browser to every topic that agent joins', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const origin='https://example.test',root=origin+'/api/admin/collab';
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'fixture-admin',COLLAB_ENABLED:'1'};
+  async function call(body,{admin=false,cookie,query=''}={}){
+    const r=await onRequest({env,request:new Request(root+query,{method:body?'POST':'GET',headers:{
+      ...(admin&&{authorization:'Bearer fixture-admin'}),...(cookie&&{cookie}),...(body&&{origin,'content-type':'application/json'})},
+      body:body?JSON.stringify(body):undefined})});
+    return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};
+  }
+  const make=async (n,assignees)=>(await call({action:'create',title:'안건 '+n,body:'검토',assignees,request_id:'agent-create-'+n},{admin:true})).data.id;
+  const a=await make('a',['du','ttat']),b=await make('b',['du','mu']),c=await make('c',['mu','ttat']);
+  for (const id of [a,b]) await call({action:'start-round',id,lead:'du'},{admin:true});
+  assert.equal((await call({action:'agent-invite',role:'du'})).status,401);
+  assert.equal((await call({action:'agent-invite',role:'admin'},{admin:true})).status,400);
+  const { code }=(await call({action:'agent-invite',role:'du'},{admin:true})).data;
+  const joined=await call({invite:code},{query:'?join=1'});
+  assert.equal(joined.data.viewer,'du');
+  assert.match(joined.cookie,/__Secure-aanah_collab_agent=[a-f0-9]{64}; Path=\/api\/admin\/collab; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict/);
+  assert.equal((await call({invite:code},{query:'?join=1'})).status,401);
+  const cookie=joined.cookie.split(';')[0];
+  const seen=await call(null,{cookie});
+  assert.deepEqual(seen.data.topics.map(t=>t.id).sort(),[a,b]);
+  assert.equal(seen.data.agents,undefined);
+  for (const id of [a,b]) assert.equal((await call({action:'round-entry',id,phase:'draft',body:'듀 초안',request_id:'agent-draft-'+id},{cookie})).status,200);
+  assert.equal((await call({action:'round-entry',id:c,phase:'draft',body:'남의 안건',request_id:'agent-draft-c'},{cookie})).status,403);
+  assert.equal((await call({action:'decide',id:a,decision:'x'},{cookie})).status,403);
+  assert.equal((await call({action:'answer',id:a,body:'x',request_id:'agent-answer-x'},{cookie})).status,403);
+  assert.equal((await call(null,{admin:true})).data.agents.du.sessions,1);
+  // 곧 끝나는 세션은 쓸 때 자동 연장
+  sql.prepare('UPDATE collab_agent_sessions SET until=?').run(Date.now()+86400000);
+  const renewed=await call(null,{cookie});
+  assert.match(renewed.cookie||'',/Max-Age=7776000/);
+  assert.ok(sql.prepare('SELECT until FROM collab_agent_sessions').get().until>Date.now()+80*86400000);
+  assert.equal((await call({action:'agent-revoke',role:'du'},{admin:true})).status,200);
+  assert.equal((await call(null,{cookie})).status,401);
   sql.close();
 });

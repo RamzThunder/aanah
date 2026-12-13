@@ -11,11 +11,12 @@
 <body>
 <main>
   <a href="/admin">← 아나! 관리</a>
-  <header><div><p class="eyebrow">관리 · lit-war 시험 운영</p><h1>비서 협업함</h1><p>초안에서 교차 검토, 종합 권고안까지. 얌은 결정할 때만.</p></div><button id="refresh" hidden>새로고침</button></header>
+  <header><div><p class="eyebrow">관리 · lit-war 시험 운영</p><h1>비서 협업함</h1><p>비서들이 토론하고 질문하면 얌이 답하고, 그 답으로 비서들이 다시 토론해요. 얌이 확정해야 안건이 닫혀요.</p></div><button id="refresh" hidden>새로고침</button></header>
   <form class="panel" id="login" hidden><label>관리자 비밀번호 <input type="password" name="key" required autocomplete="current-password"></label><button class="primary">열기</button></form>
   <p id="notice" role="status" aria-live="polite"></p>
   <section id="board" hidden>
-    <nav aria-label="안건 보기"><button id="all" aria-pressed="true">전체 안건</button><button id="review" aria-pressed="false">얌 결정 대기</button></nav>
+    <nav aria-label="안건 보기"><button id="all" aria-pressed="true">전체 안건</button><button id="review" aria-pressed="false">얌 차례</button></nav>
+    <section class="panel" id="agents" aria-label="비서 연결"></section>
     <details class="panel" id="composer">
       <summary>새 안건 올리기</summary>
       <form id="create">

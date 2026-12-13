@@ -14,7 +14,7 @@ let importedFingerprint = '';
 if (pendingTtatHash || fragment.has('draft')) history.replaceState(null,'',location.pathname+location.search);
 
 const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
-const states = { waiting: '답변 대기', review: '얌 결정 대기', decided: '결정 완료' };
+const states = { waiting: '답변 대기', review: '얌 차례', decided: '확정됨' };
 let reviewing = false, next = null, loading = false, rerun = false;
 const label = who => labels[who] || '비서';
 const when = timestamp => new Date(timestamp).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' });
@@ -65,7 +65,7 @@ function formFor(topic, action, title, buttonText) {
   });
   return form;
 }
-const phaseNames = { draft: '초안 작성', review: '교차 검토', synthesis: '권고안 정리', complete: '권고안 준비됨' };
+const phaseNames = { draft: '초안 작성', review: '교차 검토', synthesis: '권고안 정리', complete: '얌 답 기다림' };
 
 function startForm(topic) {
   const form = el('form'), field = el('label','정리 담당'), select = el('select'), btn = el('button','토론 시작','primary');
@@ -85,11 +85,7 @@ function startForm(topic) {
   return form;
 }
 
-function renderRound(topic) {
-  const round = topic.round, section = el('section',undefined,'round');
-  section.setAttribute('aria-label','토론 진행');
-  section.append(el('h3','토론 · '+phaseNames[round.phase]),
-    el('p','정리 담당: ' + label(round.lead) + (round.waiting.length ? ' · 현재 차례: '+round.waiting.map(label).join(', ') : ''),'meta'));
+function roundEntries(round, section) {
   for (const phase of ['draft','review']) {
     const entries = round.entries.filter(e=>e.phase===phase);
     if (!entries.length) continue;
@@ -104,20 +100,107 @@ function renderRound(topic) {
   }
   if (round.final_text) {
     const result = el('div',undefined,'reply decision');
-    result.append(el('h4','정리된 권고안'));
-    for (const [key,name] of Object.entries({recommendation:'권고안',reasons:'고른 이유',tests:'확인할 테스트',open_question:'얌이 결정할 점'})) {
+    result.append(el('h4','정리된 권고안'+(round.final_text.author ? ' · '+label(round.final_text.author) : '')));
+    for (const [key,name] of Object.entries({recommendation:'권고안',reasons:'고른 이유',tests:'확인할 테스트',question:'얌에게 묻는 질문'})) {
       const value = round.final_text[key];
       if (value) result.append(el('p',name,'meta'),el('p',value,'body'));
     }
     section.append(result);
   }
-  return section;
+  if (round.answer) {
+    const answer = el('div',undefined,'reply answer');
+    answer.append(el('p','얌의 답 · '+when(round.answer.created_at),'meta'),el('p',round.answer.body,'body'));
+    section.append(answer);
+  }
 }
 
+// 라운드마다 접을 수 있게 보여 준다. 지난 라운드는 접어 두고 지금 라운드만 펼친다.
+function renderRound(topic) {
+  const loop = topic.round, wrap = el('div');
+  const rounds = loop.rounds || [{ round_no:1, entries:loop.entries, final_text:loop.final_text, answer:null }];
+  for (const r of rounds) {
+    const current = r.round_no === loop.round_no && !topic.decision;
+    const section = el('details',undefined,'round');
+    section.open = current;
+    section.setAttribute('aria-label',r.round_no+'라운드');
+    section.append(el('summary',r.round_no+'라운드'+(current ? ' · '+phaseNames[loop.phase] : ' · 끝남')));
+    if (current) section.append(el('p','정리 담당: ' + label(loop.lead) + (loop.waiting.length ? ' · 현재 차례: '+loop.waiting.map(label).join(', ') : ''),'meta'));
+    roundEntries(r, section);
+    wrap.append(section);
+  }
+  return wrap;
+}
+
+// 얌 차례: 비서들이 물은 질문에 답하면 다음 라운드가 열리고, 확정하면 안건이 닫힌다.
+function answerForm(topic) {
+  const loop = topic.round, box = el('div',undefined,'ask');
+  if (loop.question) box.append(el('p','비서들이 묻는 것','meta'),el('p',loop.question,'body'));
+  const form = el('form'), field = el('label','얌의 답 (다음 라운드에서 비서들이 이 답을 보고 다시 토론해요)'), area = el('textarea');
+  area.required = true; area.maxLength = 3000; area.rows = 3; field.append(area);
+  const leadField = el('label','다음 라운드 정리 담당'), select = el('select');
+  for (const who of topic.assignees) { const o = el('option',label(who)); o.value = who; select.append(o); }
+  select.value = loop.lead; leadField.append(select);
+  const button = el('button','답하고 다음 라운드 열기','primary');
+  form.append(field, leadField, button);
+  let requestId, last;
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    const fingerprint = area.value + '|' + select.value;
+    if (fingerprint !== last) requestId = crypto.randomUUID();
+    last = fingerprint;
+    try { await api({ action:'answer', id:topic.id, body:area.value, lead:select.value, request_id:requestId }); form.reset(); await load(); }
+    catch (error) { notice(error.message); }
+    finally { button.disabled = false; }
+  };
+  box.append(form, formFor(topic, 'decide', '확정 내용 (이걸로 정하고 안건을 닫아요)', '확정하고 닫기'));
+  return box;
+}
+
+function agentPanel(agents) {
+  const panel = $('agents');
+  panel.replaceChildren(el('h2','비서 연결 (한 번만 하면 돼요)'),
+    el('p','비서마다 연결 링크를 한 번 열어 두면, 그 브라우저가 앞으로 참가하는 모든 안건에 들어와요. 90일 동안 유지되고 쓸 때마다 연장돼요. 링크는 24시간 안에 한 번만 쓸 수 있어요.','meta'),
+    el('p','브라우저가 없는 정기 확인은 /api/collab-turns?for=du 처럼 열어서 누구 차례인지 볼 수 있어요(제목·내용은 안 보여요).','meta'));
+  const list = el('div',undefined,'agents');
+  for (const role of ['du','mu','ttat']) {
+    const info = agents?.[role] || { sessions:0, last_seen:null };
+    const row = el('div',undefined,'agent-row'), result = el('div',undefined,'connection-result');
+    result.setAttribute('aria-live','polite');
+    const make = el('button', info.sessions ? '링크 새로 만들기' : '연결 링크 만들기');
+    const cut = el('button','연결 끊기');
+    row.append(el('strong',label(role)), el('span', info.sessions ? '연결됨 · 마지막 접속 ' + (info.last_seen ? when(info.last_seen) : '없음') : '아직 연결 안 됨','meta'), make);
+    if (info.sessions) row.append(cut);
+    row.append(result);
+    make.onclick = async () => {
+      if (make.disabled) return;
+      make.disabled = true;
+      try {
+        const { code } = await api({ action:'agent-invite', role });
+        const link = new URL('/collab-inbox', location.origin); link.hash = 'invite=' + code;
+        const field = el('input'); field.type = 'text'; field.readOnly = true; field.value = link.href;
+        field.setAttribute('aria-label', label(role)+' 고정 연결 링크');
+        const copy = el('button','링크 복사');
+        copy.onclick = async () => { try { await navigator.clipboard.writeText(link.href); copy.textContent = '복사됨'; } catch { field.select(); } };
+        result.replaceChildren(field, copy);
+      } catch (error) { result.textContent = error.message; }
+      finally { make.disabled = false; }
+    };
+    cut.onclick = async () => {
+      if (!confirm(label(role)+'의 고정 연결을 모두 끊을까요? 다시 쓰려면 새 링크를 열어야 해요.')) return;
+      cut.disabled = true;
+      try { await api({ action:'agent-revoke', role }); await load(); }
+      catch (error) { result.textContent = error.message; cut.disabled = false; }
+    };
+    list.append(row);
+  }
+  panel.append(list);
+}
 
 function connections(topic) {
   const details = el('details',undefined,'round');
-  details.append(el('summary','비서 연결 관리'),el('p','이 안건에만 접근하는 30분짜리 일회용 링크예요. 해당 비서에게만 전달해주세요.','meta'));
+  details.append(el('summary','이 안건만 연결 (예전 방식)'),el('p','보통은 위의 「비서 연결」을 한 번만 하면 돼요. 이건 이 안건에만 접근하는 30분짜리 일회용 링크예요.','meta'));
   for (const role of topic.assignees) {
     const line=el('div',undefined,'connection');
     const invite=el('button',label(role)+' 연결 링크 만들기');
@@ -169,7 +252,7 @@ function connections(topic) {
 function card(topic, open) {
   const article = el('article', undefined, 'panel');
   article.id = 'topic-' + topic.id;
-  const status = topic.round && !topic.decision ? phaseNames[topic.round.phase] : states[topic.status];
+  const status = topic.round && !topic.decision ? topic.round.round_no + '라운드 · ' + phaseNames[topic.round.phase] : states[topic.status];
   const wait = topic.status === 'waiting' ? ' · ' + topic.waiting.map(label).join(', ') + ' 답변 대기 중' : '';
   article.append(el('h2', topic.title), el('p', status + ' · ' + label(topic.author) + ' · ' + when(topic.created_at) + wait, 'meta'));
   const thread = el('details', undefined, 'thread');
@@ -184,11 +267,15 @@ function card(topic, open) {
   if (topic.round) thread.append(renderRound(topic));
   if (topic.decision) {
     const block = el('div', undefined, 'reply decision');
-    block.append(el('p', '얌의 결정 · ' + when(topic.decided_at), 'meta'), el('p', topic.decision, 'body'));
+    block.append(el('p', '얌의 확정 · ' + when(topic.decided_at), 'meta'), el('p', topic.decision, 'body'));
     thread.append(block);
   } else if (topic.round?.phase === 'complete') {
-    thread.append(formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
-  } else if (!topic.round) {
+    thread.append(answerForm(topic));
+  } else if (topic.round) {
+    const stop = el('details', undefined, 'round');
+    stop.append(el('summary', '토론을 멈추고 지금 확정하기'), formFor(topic, 'decide', '확정 내용', '확정하고 닫기'));
+    thread.append(stop);
+  } else {
     if (topic.assignees.length >= 2) thread.append(startForm(topic));
     thread.append(formFor(topic, 'reply', '일반 답변', '답변 남기기'), formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
   }
@@ -213,7 +300,8 @@ async function load(append = false) {
     $('login').reset();
     const list = $('topics'), open = new Set([...list.querySelectorAll('details[open]')].map(d => d.parentElement.id));
     if (!append) list.replaceChildren();
-    if (!data.topics.length && !append) list.append(el('p', reviewAtStart ? '아직 결정할 안건이 없어요.' : '첫 안건을 올려보세요.', 'panel'));
+    if (!append) agentPanel(data.agents);
+    if (!data.topics.length && !append) list.append(el('p', reviewAtStart ? '지금은 얌 차례인 안건이 없어요.' : '첫 안건을 올려보세요.', 'panel'));
     for (const topic of data.topics) list.append(card(topic, open.has('topic-' + topic.id) || Boolean(pendingTtatHash)));
     next = data.next_before;
     $('more').hidden = !next;
