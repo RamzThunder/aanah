@@ -246,5 +246,10 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tweet.tw-line-down::before{content:"";position:absolute;left:37px;top:62px;bottom:-8px;width:2px;background:#cfd9de;border-radius:1px}
 .tw-open{cursor:pointer}
 /* 글 하나 보기에서 연 글은 글씨를 조금 크게 */
-.tweet.tw-focus .tw-body{font-size:1.2rem}
+.tweet.tw-big .tw-body{font-size:1.2rem}
+.tweet.tw-focus{background:#f7f9f9}
+.tweet.tw-has-fold{border-bottom:0}
+.tw-fold{display:block;padding:2px 16px 12px 72px;border-bottom:1px solid var(--tw-line);color:#1d9bf0;font-size:.95rem;text-decoration:none}
+.tw-fold:hover{text-decoration:underline}
+.tw-fold.tw-mine{font-weight:600}
 .tw-reply-form{margin:4px 0 10px;border:1px solid var(--tw-line);border-radius:12px;padding:6px 10px}

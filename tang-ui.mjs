@@ -271,8 +271,10 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
 
   // 글 카드 하나. 맨 위 글이든 답글이든 같은 모양·같은 폭·같은 버튼 줄(답글·리트윗(막힘)·하트·북마크·공유)을 쓴다.
   // top: 화면에서 타래 맨 위에 선 글(답글 수를 타래 전체로 센다). line: 바로 아래 카드가 이 글에 단 답글이라 프사끼리 세로줄로 잇는다.
-  function card(post, viewer, photos, { top = !post.parent_id, line: joined = false } = {}) {
-    const article = el('article', undefined, 'tweet' + (joined ? ' tw-line-down' : '') + (focusId === post.id ? ' tw-focus' : ''));
+  // big: 글 하나 보기에서 맨 위 글(조금 크게). 공유 링크로 연 답글은 tw-focus로 살짝 칠해 둔다.
+  function card(post, viewer, photos, { top = !post.parent_id, line: joined = false, big = false, fold = false } = {}) {
+    const lit = focusId === post.id && !big;
+    const article = el('article', undefined, 'tweet' + (joined ? ' tw-line-down' : '') + (big ? ' tw-big' : '') + (lit ? ' tw-focus' : '') + (fold ? ' tw-has-fold' : ''));
     article.dataset.id = String(post.id);
     article.append(avatar(post.author, photos, 'tw-face'));
     const main = el('div', undefined, 'tw-main');
@@ -283,7 +285,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     if (text) {
       const box = richBody(text);
       // X처럼 글을 누르면 그 글 하나 보기로 간다(위로는 이어진 답글, 아래로는 그 글에 달린 답글).
-      if (focusId !== post.id) { box.classList.add('tw-open'); box.onclick = () => { location.hash = 'tang=' + post.id; }; }
+      if (!single) { box.classList.add('tw-open'); box.onclick = () => { location.hash = 'tang=' + post.id; }; }
       main.append(box);
     }
     if (post.photos?.length) main.append(photoGrid(post));
@@ -335,13 +337,31 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     return box;
   }
   const flatten = (list, out = []) => { for (const r of list || []) { out.push(r); flatten(r.replies, out); } return out; };
-  // 글 하나 보기: 위로는 맨 위 글부터 그 글까지 이어진 답글, 그 글, 아래로는 그 글에 달린 답글 전체.
-  function focusStack(rootPost, viewer, photos) {
-    const path = [];
-    const find = (p, trail) => { if (p.id === focusId) { path.push(...trail, p); return true; } return (p.replies || []).some(r => find(r, [...trail, p])); };
-    if (!find(rootPost, [])) return stack([rootPost, ...flatten(rootPost.replies)], viewer, photos, { top: true });
-    const at = path.at(-1);
-    return stack([...path, ...flatten(at.replies)], viewer, photos, { top: true });
+
+  // 타임라인: X처럼 맨 위 글과 첫 답글 하나만 세로줄로 잇고, 나머지는 「답글 N개 더 보기」로 접는다.
+  function timelineThread(rootPost, viewer, photos) {
+    const box = el('div', undefined, 'tw-stack');
+    const first = rootPost.replies?.[0];
+    const hidden = flatten(rootPost.replies).filter(r => r !== first);
+    box.append(card(rootPost, viewer, photos, { top: true, line: Boolean(first) }));
+    if (!first) return box;
+    box.append(card(first, viewer, photos, { fold: hidden.length > 0 }));
+    if (hidden.length) {
+      const mine = viewer && viewer !== 'admin' && hidden.some(r => r.calling?.includes(viewer) || r.react?.includes(viewer));
+      const more = el('a', '답글 ' + hidden.length + '개 더 보기' + (mine ? ' · 내 차례 있어요' : ''), 'tw-fold' + (mine ? ' tw-mine' : ''));
+      more.href = '#tang=' + rootPost.id;
+      box.append(more);
+    }
+    return box;
+  }
+
+  // 글 하나 보기: 맨 위 글을 조금 크게, 그 아래 직접 답글을 한 줄씩 가로줄로 나눠 놓는다.
+  // 맨 위 글과 답글 사이엔 세로줄이 없고, 답글에 단 답글만 세로줄로 잇는다.
+  function postView(rootPost, viewer, photos) {
+    const box = el('div', undefined, 'tw-stack tw-post');
+    box.append(card(rootPost, viewer, photos, { top: true, big: true }));
+    for (const r of rootPost.replies || []) box.append(stack([r, ...flatten(r.replies)], viewer, photos));
+    return box;
   }
 
   function replyForm(post) {
@@ -429,7 +449,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     if (single !== openPost()) { single = openPost(); posts = []; next = null; void refresh(); }
     const list = el('div', undefined, 'tw-list');
     if (!posts.length) list.append(el('p', loading ? '불러오는 중이에요.' : single ? '그 글을 찾지 못했어요. 지워졌을 수 있어요.' : view === 'saved' ? '북마크한 글이 없어요. 글 아래 북마크 표시를 누르면 여기 모여요(나만 보여요).' : '아직 글이 없어요. 첫 한마디를 남겨 보세요.', 'empty'));
-    for (const p of posts) list.append(single ? focusStack(p, viewer, photos) : view === 'saved' ? card(p, viewer, photos) : stack([p, ...flatten(p.replies)], viewer, photos, { top: true }));
+    for (const p of posts) list.append(single ? postView(p, viewer, photos) : view === 'saved' ? card(p, viewer, photos) : timelineThread(p, viewer, photos));
     const more = el('button', '이전 글 더 보기', 'more'); more.type = 'button'; more.hidden = !next;
     more.onclick = () => void refresh(true);
     const mine = viewer === 'admin' ? 0 : posts.filter(p => p.waiting?.includes(viewer)).length;
