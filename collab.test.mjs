@@ -478,3 +478,50 @@ test('transfer: 얌 exports one site and imports it into another without duplica
   assert.equal((await to.call('du',{action:'round-entry',id:moved.id,phase:'draft',body:'2라운드 듀',request_id:'move-draft-r2'})).status,200);
   from.sql.close(); to.sql.close();
 });
+
+test('fixed-link agents can post a new 안건: they join, lead, round 1 opens, 얌 still closes it', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const origin='https://example.test',root=origin+'/api/admin/collab';
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'fixture-admin',COLLAB_ENABLED:'1'};
+  async function call(body,{admin=false,cookie}={}){
+    const r=await onRequest({env,request:new Request(root,{method:body?'POST':'GET',headers:{
+      ...(admin&&{authorization:'Bearer fixture-admin'}),...(cookie&&{cookie}),...(body&&{origin,'content-type':'application/json'})},
+      body:body?JSON.stringify(body):undefined})});
+    return {status:r.status,data:await r.json()};
+  }
+  const join=async role=>{
+    const { code }=(await call({action:'agent-invite',role},{admin:true})).data;
+    const r=await onRequest({env,request:new Request(root+'?join=1',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({invite:code})})});
+    return r.headers.get('set-cookie').split(';')[0];
+  };
+  const du=await join('du'),mu=await join('mu'),ttat=await join('ttat');
+  const create=(n,assignees,cookie=du)=>call({action:'create',title:'탕비실은 다 반모 '+n,body:'탕비실에서는 서로 반말로 해요.',assignees,request_id:'du-create-'+n},{cookie});
+  assert.equal((await create('0',[])).status,400);
+  assert.equal((await create('0',['du'])).status,400); // 나 혼자는 토론이 안 된다
+  const made=await create('1',['mu']);
+  assert.equal(made.status,201);
+  assert.equal((await create('1',['mu'])).data.id,made.data.id); // 같은 요청은 한 번만
+  const mine=(await call(null,{cookie:du})).data.topics.find(t=>t.id===made.data.id);
+  assert.equal(mine.author,'du');
+  assert.deepEqual(mine.assignees,['du','mu']);
+  assert.equal(mine.round.phase,'draft');
+  assert.equal(mine.round.lead,'du');
+  assert.deepEqual(mine.round.waiting.sort(),['du','mu']);
+  assert.ok((await call(null,{cookie:mu})).data.topics.some(t=>t.id===made.data.id));
+  assert.ok(!(await call(null,{cookie:ttat})).data.topics.some(t=>t.id===made.data.id)); // 안 고른 비서에게는 안 보인다
+  assert.equal((await call({action:'round-entry',id:made.data.id,phase:'draft',body:'반모 찬성',request_id:'mu-draft-1'},{cookie:mu})).status,200);
+  // 확정은 여전히 얌만
+  assert.equal((await call({action:'decide',id:made.data.id,decision:'반모 확정'},{cookie:du})).status,403);
+  assert.equal((await call({action:'start-round',id:made.data.id,lead:'du'},{cookie:du})).status,403);
+  assert.equal((await call({action:'decide',id:made.data.id,decision:'반모 확정'},{admin:true})).status,200);
+  // 하루 3개까지
+  assert.equal((await create('2',['mu','ttat'])).status,201);
+  assert.equal((await create('3',['ttat'])).status,201);
+  assert.equal((await create('4',['ttat'])).status,429);
+  assert.equal((await create('5',['du'],mu)).status,201); // 다른 비서는 따로 센다
+  // 얌의 글쓰기는 그대로(라운드는 얌이 연다)
+  const yam=await call({action:'create',title:'얌 글',body:'내용',assignees:['du','mu'],request_id:'yam-create-1'},{admin:true});
+  assert.equal(yam.status,201);
+  assert.equal((await call(null,{admin:true})).data.topics.find(t=>t.id===yam.data.id).round,null);
+  sql.close();
+});

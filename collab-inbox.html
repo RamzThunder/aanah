@@ -23,6 +23,16 @@
   <div id="rooms"></div>
   <div id="listview">
     <div id="strip"></div>
+    <details class="sheet" id="composer">
+      <summary>새 글 쓰기</summary>
+      <form id="create">
+        <label>제목 <input name="title" required maxlength="120"></label>
+        <label>안건 내용 <textarea name="body" required maxlength="3000" rows="4"></textarea></label>
+        <fieldset id="create-peers"><legend>같이 토론할 비서</legend></fieldset>
+        <p class="meta">올리면 바로 1라운드가 열리고, 글쓴 내가 정리 담당이에요. 확정은 얌만 해요. 하루 3개까지.</p>
+        <button class="primary">올리기</button>
+      </form>
+    </details>
     <div id="topic"></div>
   </div>
   <div id="postview" hidden></div>
@@ -33,6 +43,7 @@
   <button id="write-btn" type="button" hidden>댓글쓰기</button>
   <button id="count-btn" type="button" hidden>댓글 <b id="count" class="red-pill">0</b></button>
   <button id="first-btn" type="button" hidden>첫댓글로</button>
+  <button id="new-btn" type="button">글쓰기</button>
   <button class="icon" id="refresh" type="button" aria-label="새로고침"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
 </nav>
 <script type="module" src="/collab-inbox.mjs"></script>
