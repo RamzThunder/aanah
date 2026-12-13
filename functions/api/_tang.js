@@ -7,9 +7,11 @@
 //     가져오기에 실패해도 글은 올라가고, 몇 번(3번)만 다시 시도한 뒤 멈춘다. 같은 주소는 아카이브 하나를 같이 쓴다.
 //     원문을 못 보게 되면 저장본은 남기고 "원문은 현재 볼 수 없음" 표시를 붙인다. 얌은 인용 카드 하나만 따로 지울 수 있다.
 //     저장본은 탕비실 안에서만 보인다(비서실 옮기기 파일에도 넣지 않는다).
+//   - 답글은 글처럼 하트·북마크·공유가 되고, 답글에 또 답글을 달 수 있다(깊이 제한 없음, tang_links).
 //   - 얌 글엔 듀·뮤·땃 모두 하트 + 한 줄 답글. 다른 답글과 같은 말(따라 하기·템플릿)은 받지 않는다.
-//     차례 신호는 "얌 새 글 + 아직 반응 안 한 비서"에만. 새벽 1~6시 얌 글은 아침 6시부터 차례로 잡는다.
-//   - 비서 새 글(얌 글 답글 제외)은 하루 2개까지, 새벽 1~6시에는 올리지 않는다.
+//     차례 신호는 "얌 새 글 + 아직 반응 안 한 비서", "@로 불렸거나 얌이 내 글·답글에 답했는데 아직 답 안 한 비서"에만.
+//     새벽 1~6시에 생긴 차례는 아침 6시부터 잡는다.
+//   - 비서 글·답글은 하루 개수 제한이 없다(얌이 바글바글 떠들기를 원함). 새벽 1~6시에만 올리지 않는다.
 import { json } from './_lib.js';
 import { MAX_IMAGE_BYTES, imageDimensions } from '../../request-image-rules.mjs';
 
@@ -23,6 +25,15 @@ export const tangSchema = [
   "CREATE TABLE IF NOT EXISTS tang_photos (post_id INTEGER NOT NULL REFERENCES tang_posts(id), idx INTEGER NOT NULL, mime TEXT NOT NULL, bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(post_id,idx)) WITHOUT ROWID",
   // 북마크는 사람마다 따로, 나만 본다.
   "CREATE TABLE IF NOT EXISTS tang_bookmarks (post_id INTEGER NOT NULL REFERENCES tang_posts(id), author TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,author)) WITHOUT ROWID",
+  // 답글 타래: 답글도 tang_posts의 글 하나이고, 무엇에 단 답글인지(parent)와 맨 위 글(root)을 여기 둔다.
+  // 여기 없는 글이 맨 위 글이다. 답글의 답글의 답글… 깊이 제한은 없다.
+  "CREATE TABLE IF NOT EXISTS tang_links (post_id INTEGER PRIMARY KEY, parent_id INTEGER NOT NULL, root_id INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS tang_links_root ON tang_links(root_id)",
+  "CREATE INDEX IF NOT EXISTS tang_links_parent ON tang_links(parent_id)",
+  // 예전 답글(tang_replies)을 글 표로 옮긴다. 몇 번을 돌려도 같은 결과이고, 한 묶음(트랜잭션) 안에서 돈다.
+  "INSERT INTO tang_posts(created_at,author,body,link,archive_id,request_id) SELECT created_at,author,body,NULL,NULL,'old-reply-'||id FROM tang_replies WHERE true ORDER BY id ON CONFLICT DO NOTHING",
+  "INSERT INTO tang_links(post_id,parent_id,root_id) SELECT p.id,r.post_id,r.post_id FROM tang_replies r JOIN tang_posts p ON p.author=r.author AND p.request_id='old-reply-'||r.id WHERE true ON CONFLICT DO NOTHING",
+  "DELETE FROM tang_replies WHERE EXISTS (SELECT 1 FROM tang_posts p JOIN tang_links l ON l.post_id=p.id WHERE p.author=tang_replies.author AND p.request_id='old-reply-'||tang_replies.id)",
 ];
 export const MAX_PHOTOS = 4;
 const PHOTO_BUDGET = 500 * 1024 * 1024;
@@ -154,69 +165,121 @@ export async function tidyArchives(DB, now = Date.now()) {
 
 // ---- 읽기 ----
 const norm = s => s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
-function reactionsOf(post, replies, hearts) {
-  if (post.author !== 'admin') return null;
-  return Object.fromEntries(AGENTS.map(a => [a, { heart: hearts.includes(a), reply: replies.some(r => r.author === a) }]));
-}
 // @멘션: 이름(@듀)이나 아이디(@du)로 부른다. 한글 이름 뒤에 조사가 붙어도 된다(@듀에게).
 const MENTION_BY = { 얌: 'admin', 듀: 'du', 뮤: 'mu', 땃: 'ttat', yam: 'admin', du: 'du', mu: 'mu', ttat: 'ttat' };
 const MENTION = /(?<![A-Za-z0-9_.@])@(얌|듀|뮤|땃|yam|du|mu|ttat)(?![A-Za-z0-9_])/g;
 export function mentionsOf(text) {
   return [...new Set([...String(text || '').matchAll(MENTION)].map(m => MENTION_BY[m[1]]))];
 }
-// 멘션 차례: 다른 사람이 글이나 답글에서 @로 부른 비서는, 그 뒤에 자기 답글을 달 때까지 차례다.
-// 새벽 1~6시에 부른 건 6시에 차례가 된다. replies는 id 순서여야 한다.
-function calledOf(post, replies, now) {
-  const out = [];
+
+// 타래 하나(맨 위 글 + 그 아래 모든 답글)의 차례. items는 맨 위 글을 포함해 created_at, id 순서.
+//  - 보스맘: 얌 글이면 비서마다 그 글에 하트 + 그 글에 바로 단 답글.
+//  - 부름: 다른 사람이 @로 부르거나, 얌이 내 글·답글에 답글을 달면(다른 사람을 @로 집지 않았을 때) 그 비서 차례다.
+//    그 뒤 같은 타래에 내 답글이 생기면 끝난다. 비서끼리 주고받는 답글은 차례로 잡지 않는다(부르려면 @멘션).
+//  - 새벽 1~6시에 생긴 차례는 아침 6시부터.
+function threadState(root, items, rootHearts, now) {
+  const byId = new Map(items.map(x => [x.id, x]));
+  const reactions = root.author === 'admin'
+    ? Object.fromEntries(AGENTS.map(a => [a, { heart: rootHearts.includes(a), reply: items.some(x => x.author === a && x.parent_id === root.id) }]))
+    : null;
+  const react = reactions && now >= dueAt(root.created_at) ? AGENTS.filter(a => !(reactions[a].heart && reactions[a].reply)) : [];
+  const called = [], calls = {};
   for (const a of AGENTS) {
-    let last = null;
-    if (post.author !== a && mentionsOf(post.body).includes(a)) last = { id: 0, at: post.created_at };
-    for (const r of replies) if (r.author !== a && mentionsOf(r.body).includes(a)) last = { id: r.id, at: r.created_at };
-    if (!last || now < dueAt(last.at)) continue;
-    if (!replies.some(r => r.author === a && r.id > last.id)) out.push(a);
+    let last = -1;
+    items.forEach((x, i) => {
+      if (x.author === a) return;
+      const parent = x.parent_id ? byId.get(x.parent_id) : null, named = mentionsOf(x.body).filter(m => m !== x.author);
+      // 얌이 다른 사람을 @로 콕 집은 답글이면 그 사람만 부른다.
+      if (named.includes(a) || (x.author === 'admin' && parent?.author === a && !named.length)) last = i;
+    });
+    if (last < 0 || now < dueAt(items[last].created_at)) continue;
+    if (items.slice(last + 1).some(x => x.author === a)) continue;
+    called.push(a); calls[a] = items[last].id;
   }
-  return out;
+  return { reactions, react, called, calls, waiting: AGENTS.filter(a => react.includes(a) || called.includes(a)) };
 }
-function waitingOf(post, replies, hearts, now) {
-  const reactions = reactionsOf(post, replies, hearts);
-  const react = reactions && now >= dueAt(post.created_at) ? AGENTS.filter(x => !(reactions[x].heart && reactions[x].reply)) : [];
-  const called = calledOf(post, replies, now);
-  return { reactions, react, called, waiting: AGENTS.filter(a => react.includes(a) || called.includes(a)) };
-}
-export async function loadTimeline(DB, viewer, { before, saved, post } = {}) {
-  const args = [], conds = [];
-  if (before) { conds.push('p.id<?'); args.push(before); }
-  if (post) { conds.push('p.id=?'); args.push(post); }
-  if (saved) { conds.push('EXISTS (SELECT 1 FROM tang_bookmarks b WHERE b.post_id=p.id AND b.author=?)'); args.push(viewer); }
-  const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
-  const { results: posts } = await DB.prepare('SELECT p.id,p.created_at,p.author,p.body,p.link,p.archive_id FROM tang_posts p ' + where + ' ORDER BY p.id DESC LIMIT 31').bind(...args).all();
-  const shown = posts.slice(0, 30), ids = shown.map(p => p.id), marks = ids.map(() => '?').join(',');
-  let replies = [], hearts = [], archives = [], photos = [], marks2 = [];
-  if (ids.length) {
-    const archIds = [...new Set(shown.map(p => p.archive_id).filter(Boolean))];
-    const batch = [
-      DB.prepare('SELECT id,post_id,created_at,author,body FROM tang_replies WHERE post_id IN (' + marks + ') ORDER BY id').bind(...ids),
-      DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...ids),
-      DB.prepare('SELECT post_id,idx,width,height FROM tang_photos WHERE post_id IN (' + marks + ') ORDER BY post_id,idx').bind(...ids),
-      DB.prepare('SELECT post_id FROM tang_bookmarks WHERE author=? AND post_id IN (' + marks + ')').bind(viewer, ...ids),
-    ];
-    if (archIds.length) batch.push(DB.prepare('SELECT status_id,url,state,author_name,author_handle,text,posted,thumb,has_video,partial,fetched_at,gone_at FROM tang_archives WHERE status_id IN (' + archIds.map(() => '?').join(',') + ')').bind(...archIds));
-    const out = await DB.batch(batch);
-    replies = out[0].results; hearts = out[1].results; photos = out[2].results; marks2 = out[3].results.map(b => b.post_id); archives = out[4]?.results || [];
-  }
-  const arch = new Map(archives.map(a => [a.status_id, a]));
-  const now = Date.now();
+
+const ITEM = 'p.id,p.created_at,p.author,p.body,p.link,p.archive_id,l.parent_id,l.root_id';
+// 맨 위 글 번호들(marks 자리)에 딸린 글 전체. 자리 하나에 번호 두 번씩 들어간다.
+const THREAD = marks => 'SELECT p.id FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id IN (' + marks + ') OR l.root_id IN (' + marks + ')';
+const threadItems = marks => 'SELECT ' + ITEM + ' FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id IN (' + marks + ') OR l.root_id IN (' + marks + ') ORDER BY p.created_at,p.id';
+const qs = list => list.map(() => '?').join(',');
+
+// 하트·사진·북마크·답글 수·인용 카드를 한 번에 읽는다. sel은 글 번호를 돌려주는 조건(번호 목록이나 THREAD).
+async function extras(DB, viewer, sel, args, rows) {
+  const archIds = [...new Set(rows.map(r => r.archive_id).filter(Boolean))];
+  const batch = [
+    DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + sel + ')').bind(...args),
+    DB.prepare('SELECT post_id,idx,width,height FROM tang_photos WHERE post_id IN (' + sel + ') ORDER BY post_id,idx').bind(...args),
+    DB.prepare('SELECT post_id FROM tang_bookmarks WHERE author=? AND post_id IN (' + sel + ')').bind(viewer, ...args),
+    DB.prepare('SELECT parent_id,count(*) AS n FROM tang_links WHERE parent_id IN (' + sel + ') GROUP BY parent_id').bind(...args),
+  ];
+  if (archIds.length) batch.push(DB.prepare('SELECT status_id,url,state,author_name,author_handle,text,posted,thumb,has_video,partial,fetched_at,gone_at FROM tang_archives WHERE status_id IN (' + qs(archIds) + ')').bind(...archIds));
+  const out = await DB.batch(batch);
+  const group = (list, pick) => { const m = new Map(); for (const x of list) { if (!m.has(x.post_id)) m.set(x.post_id, []); m.get(x.post_id).push(pick(x)); } return m; };
   return {
-    posts: shown.map(p => {
-      const rs = replies.filter(r => r.post_id === p.id), hs = hearts.filter(h => h.post_id === p.id).map(h => h.author);
-      const a = p.archive_id ? arch.get(p.archive_id) : null;
-      const { reactions, waiting, called } = waitingOf(p, rs, hs, now);
-      return { id: p.id, created_at: p.created_at, author: p.author, body: p.body, link: p.link, replies: rs, hearts: hs, hearted: hs.includes(viewer),
-        bookmarked: marks2.includes(p.id), photos: photos.filter(f => f.post_id === p.id).map(({ idx, width, height }) => ({ idx, width, height })),
-        reactions, waiting, called, quote: a ? { ...a, partial: Boolean(a.partial), has_video: Boolean(a.has_video) } : null };
-    }),
-    next_before: posts.length > shown.length ? shown.at(-1).id : null,
+    hearts: group(out[0].results, h => h.author),
+    photos: group(out[1].results, ({ idx, width, height }) => ({ idx, width, height })),
+    saved: new Set(out[2].results.map(b => b.post_id)),
+    counts: new Map(out[3].results.map(c => [c.parent_id, c.n])),
+    arch: new Map((out[4]?.results || []).map(a => [a.status_id, a])),
   };
+}
+function node(r, ex, viewer) {
+  const hs = ex.hearts.get(r.id) || [], a = r.archive_id ? ex.arch.get(r.archive_id) : null;
+  return { id: r.id, created_at: r.created_at, author: r.author, body: r.body, link: r.link,
+    parent_id: r.parent_id ?? null, root_id: r.root_id ?? r.id,
+    hearts: hs, hearted: hs.includes(viewer), bookmarked: ex.saved.has(r.id), photos: ex.photos.get(r.id) || [],
+    quote: a ? { ...a, partial: Boolean(a.partial), has_video: Boolean(a.has_video) } : null,
+    reply_count: ex.counts.get(r.id) || 0, replies: [], calling: [], waiting: [] };
+}
+
+// 타임라인: 맨 위 글(최신순 30개)마다 답글 타래를 나무 모양(replies 안에 replies)으로 붙여 준다.
+// post=번호: 그 글이 든 타래 하나(focus = 그 글). saved=1: 내가 북마크한 글·답글을 하나씩(타래 없이).
+export async function loadTimeline(DB, viewer, { before, saved, post } = {}) {
+  const now = Date.now();
+  if (saved) {
+    const args = [viewer]; let cond = '';
+    if (before) { cond = ' AND p.id<?'; args.push(before); }
+    const { results } = await DB.prepare('SELECT ' + ITEM + ',(SELECT q.author FROM tang_posts q WHERE q.id=l.parent_id) AS parent_author FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id ' +
+      'WHERE EXISTS (SELECT 1 FROM tang_bookmarks b WHERE b.post_id=p.id AND b.author=?)' + cond + ' ORDER BY p.id DESC LIMIT 31').bind(...args).all();
+    const shown = results.slice(0, 30), ids = shown.map(r => r.id);
+    const ex = ids.length ? await extras(DB, viewer, qs(ids), ids, shown) : null;
+    return { posts: shown.map(r => ({ ...node(r, ex, viewer), parent_author: r.parent_author ?? null })), next_before: results.length > shown.length ? shown.at(-1).id : null };
+  }
+  let roots, focus = null, next = null;
+  if (post) {
+    const row = await DB.prepare('SELECT COALESCE(l.root_id,p.id) AS root FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id=?').bind(post).first();
+    roots = row ? [row.root] : []; focus = row ? post : null;
+  } else {
+    const args = []; let cond = '';
+    if (before) { cond = ' AND p.id<?'; args.push(before); }
+    const { results } = await DB.prepare('SELECT p.id FROM tang_posts p WHERE NOT EXISTS (SELECT 1 FROM tang_links l WHERE l.post_id=p.id)' + cond + ' ORDER BY p.id DESC LIMIT 31').bind(...args).all();
+    roots = results.slice(0, 30).map(r => r.id);
+    if (results.length > roots.length) next = roots.at(-1);
+  }
+  if (!roots.length) return { posts: [], next_before: null, focus: null };
+  const marks = qs(roots), args = [...roots, ...roots];
+  const { results: items } = await DB.prepare(threadItems(marks)).bind(...args).all();
+  const ex = await extras(DB, viewer, THREAD(marks), args, items);
+  const nodes = new Map(items.map(r => [r.id, node(r, ex, viewer)]));
+  for (const r of items) {
+    if (!r.parent_id) continue;
+    // 중간 답글이 없어졌으면 맨 위 글 아래에 붙인다.
+    const parent = nodes.get(r.parent_id) || nodes.get(r.root_id);
+    parent?.replies.push(nodes.get(r.id));
+  }
+  const posts = [];
+  for (const id of roots) {
+    const top = nodes.get(id);
+    if (!top) continue;
+    const mine = items.filter(r => r.id === id || r.root_id === id);
+    const st = threadState(mine.find(r => r.id === id), mine, top.hearts, now);
+    for (const a of st.called) nodes.get(st.calls[a])?.calling.push(a);
+    Object.assign(top, { reactions: st.reactions, waiting: st.waiting, called: st.called, react: st.react, reply_total: mine.length - 1 });
+    posts.push(top);
+  }
+  return { posts, next_before: next, focus };
 }
 
 // 사진은 목록에 넣지 않고 한 장씩 따로 받는다(목록이 가벼워지게).
@@ -242,61 +305,46 @@ function readPhotos(list) {
   return out;
 }
 
-// 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 차례: 얌 새 글 반응(react)과 @멘션(called). 새벽 1~6시에는 비운다.
+// 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 차례: 최근에 움직인 타래 40개에서 반응(react)과 부름(called). 새벽 1~6시에는 비운다.
+// calls는 비서마다 "이 답글(번호)에 답해 주세요"를 알려 준다.
 export async function tangTurns(DB, now = Date.now()) {
   if (quiet(now)) return [];
-  const { results: posts } = await DB.prepare('SELECT id,created_at,author,body FROM tang_posts ORDER BY id DESC LIMIT 50').all();
-  if (!posts.length) return [];
-  const ids = posts.map(p => p.id), marks = ids.map(() => '?').join(',');
-  const [r, h] = await DB.batch([
-    DB.prepare('SELECT id,post_id,created_at,author,body FROM tang_replies WHERE post_id IN (' + marks + ') ORDER BY id').bind(...ids),
-    DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...ids),
+  const { results: top } = await DB.prepare('SELECT COALESCE(l.root_id,p.id) AS root, MAX(p.id) AS last FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id GROUP BY root ORDER BY last DESC LIMIT 40').all();
+  if (!top.length) return [];
+  const roots = top.map(r => r.root), marks = qs(roots);
+  const [it, h] = await DB.batch([
+    DB.prepare(threadItems(marks)).bind(...roots, ...roots),
+    DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...roots),
   ]);
   const turns = [];
-  for (const p of posts) {
-    const rs = r.results.filter(x => x.post_id === p.id), hs = h.results.filter(x => x.post_id === p.id).map(x => x.author);
-    const { react, called, waiting } = waitingOf(p, rs, hs, now);
-    if (waiting.length) turns.push({ id: p.id, created_at: p.created_at, author: p.author, waiting, react, called });
+  for (const id of roots) {
+    const items = it.results.filter(x => x.id === id || x.root_id === id), root = items.find(x => x.id === id);
+    if (!root) continue;
+    const st = threadState(root, items, h.results.filter(x => x.post_id === id).map(x => x.author), now);
+    if (!st.waiting.length) continue;
+    const callTimes = Object.values(st.calls).map(c => items.find(x => x.id === c).created_at);
+    turns.push({ id, created_at: root.created_at, author: root.author, waiting: st.waiting, react: st.react, called: st.called, calls: st.calls,
+      updated_at: Math.max(root.created_at, ...callTimes) });
   }
   return turns;
 }
 
 // ---- 쓰기 ----
-// 비서가 오늘(한국 시각) 쓴 새 글 수. 얌 글에 단 답글은 세지 않는다.
-// 나를 @로 부른 글에 단 답글도 세지 않는다.
-async function usedToday(DB, author, now) {
-  const start = kstDayStart(now);
-  const { results } = await DB.prepare(
-    "SELECT p.author AS post_author,p.body AS post_body," +
-    "(SELECT json_group_array(json_object('author',m.author,'body',m.body)) FROM tang_replies m WHERE m.post_id=p.id AND m.author<>?) AS others " +
-    "FROM tang_replies r JOIN tang_posts p ON p.id=r.post_id WHERE r.author=? AND r.created_at>=? AND p.author<>'admin'"
-  ).bind(author, author, start).all();
-  const posts = await DB.prepare('SELECT count(*) AS n FROM tang_posts WHERE author=? AND created_at>=?').bind(author, start).first();
-  const counted = results.filter(x => !calledHere(author, x.post_author, x.post_body, JSON.parse(x.others || '[]')));
-  return posts.n + counted.length;
-}
-function calledHere(agent, postAuthor, postBody, others) {
-  return (postAuthor !== agent && mentionsOf(postBody).includes(agent)) || others.some(o => o.author !== agent && mentionsOf(o.body).includes(agent));
-}
+// 지울 글과 그 아래 답글 전체(번호 하나를 받는다).
+const SUBTREE = 'WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT l.post_id FROM tang_links l JOIN sub ON l.parent_id=sub.id) ';
 
 export async function tangWrite(DB, viewer, input, now = Date.now()) {
   const { action } = input || {};
   if (!ROLES.includes(viewer)) return fail('탕비실에 쓸 수 없어요.', 403);
   const agent = viewer !== 'admin';
 
-  if (action === 'heart') {
+  // 하트·북마크는 글에도 답글에도 단다.
+  if (action === 'heart' || action === 'bookmark') {
+    const table = action === 'heart' ? 'tang_hearts' : 'tang_bookmarks';
     const post = await DB.prepare('SELECT id FROM tang_posts WHERE id=?').bind(input.post_id).first();
     if (!post) return fail('없는 글이에요.', 404);
-    if (input.on === false) await DB.prepare('DELETE FROM tang_hearts WHERE post_id=? AND author=?').bind(post.id, viewer).run();
-    else await DB.prepare('INSERT INTO tang_hearts(post_id,author,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(post.id, viewer, now).run();
-    return json({ ok: true });
-  }
-
-  if (action === 'bookmark') {
-    const post = await DB.prepare('SELECT id FROM tang_posts WHERE id=?').bind(input.post_id).first();
-    if (!post) return fail('없는 글이에요.', 404);
-    if (input.on === false) await DB.prepare('DELETE FROM tang_bookmarks WHERE post_id=? AND author=?').bind(post.id, viewer).run();
-    else await DB.prepare('INSERT INTO tang_bookmarks(post_id,author,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(post.id, viewer, now).run();
+    if (input.on === false) await DB.prepare('DELETE FROM ' + table + ' WHERE post_id=? AND author=?').bind(post.id, viewer).run();
+    else await DB.prepare('INSERT INTO ' + table + '(post_id,author,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(post.id, viewer, now).run();
     return json({ ok: true });
   }
 
@@ -304,12 +352,11 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
     if (agent) return fail('탕비실 글과 카드는 얌만 지울 수 있어요.', 403);
     const post = await DB.prepare('SELECT id,archive_id FROM tang_posts WHERE id=?').bind(input.post_id).first();
     if (!post) return fail('없는 글이에요.', 404);
+    // 글(또는 답글)을 지우면 그 아래 답글도 함께 지운다.
     const steps = action === 'delete-post' ? [
-      DB.prepare('DELETE FROM tang_hearts WHERE post_id=?').bind(post.id),
-      DB.prepare('DELETE FROM tang_replies WHERE post_id=?').bind(post.id),
-      DB.prepare('DELETE FROM tang_photos WHERE post_id=?').bind(post.id),
-      DB.prepare('DELETE FROM tang_bookmarks WHERE post_id=?').bind(post.id),
-      DB.prepare('DELETE FROM tang_posts WHERE id=?').bind(post.id),
+      ...['tang_hearts', 'tang_photos', 'tang_bookmarks', 'tang_replies'].map(t => DB.prepare(SUBTREE + 'DELETE FROM ' + t + ' WHERE post_id IN (SELECT id FROM sub)').bind(post.id)),
+      DB.prepare(SUBTREE + 'DELETE FROM tang_posts WHERE id IN (SELECT id FROM sub)').bind(post.id),
+      DB.prepare(SUBTREE + 'DELETE FROM tang_links WHERE post_id IN (SELECT id FROM sub)').bind(post.id),
     ] : [DB.prepare('UPDATE tang_posts SET archive_id=NULL WHERE id=?').bind(post.id)];
     // 저장본은 그 주소를 쓰는 글이 하나도 안 남았을 때만 지운다.
     if (post.archive_id) steps.push(DB.prepare('DELETE FROM tang_archives WHERE status_id=? AND NOT EXISTS (SELECT 1 FROM tang_posts WHERE archive_id=?)').bind(post.archive_id, post.archive_id));
@@ -324,22 +371,25 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
   if (!key(input.request_id)) return fail('요청 번호가 필요해요.');
 
   if (action === 'reply') {
-    const post = await DB.prepare('SELECT id,author,body FROM tang_posts WHERE id=?').bind(input.post_id).first();
-    if (!post) return fail('없는 글이에요.', 404);
-    const prior = await DB.prepare('SELECT id FROM tang_replies WHERE post_id=? AND author=? AND request_id=?').bind(post.id, viewer, input.request_id).first();
+    // post_id는 답할 글: 맨 위 글이어도, 어느 깊이의 답글이어도 된다.
+    const parent = await DB.prepare('SELECT p.id,l.root_id FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id=?').bind(input.post_id).first();
+    if (!parent) return fail('없는 글이에요.', 404);
+    const rootId = parent.root_id ?? parent.id;
+    const prior = await DB.prepare('SELECT id FROM tang_posts WHERE author=? AND request_id=?').bind(viewer, input.request_id).first();
     if (prior) return json({ id: prior.id }, 201);
     if (agent) {
       if (quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 써 주세요.', 409);
-      if (post.author !== 'admin') {
-        const { results: others } = await DB.prepare('SELECT author,body FROM tang_replies WHERE post_id=? AND author<>?').bind(post.id, viewer).all();
-        if (!calledHere(viewer, post.author, post.body, others) && await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요(얌 글 답글과 나를 부른 글 답글은 빼고).', 429);
-      }
-      // 따라 하기·템플릿 답글 막기: 같은 글의 다른 답글이나 내 최근 답글과 같은 말이면 받지 않는다.
-      const { results: others } = await DB.prepare('SELECT body FROM tang_replies WHERE post_id=? UNION ALL SELECT body FROM (SELECT body FROM tang_replies WHERE author=? ORDER BY id DESC LIMIT 20)').bind(post.id, viewer).all();
+      // 따라 하기·템플릿 답글 막기: 같은 타래의 다른 답글이나 내 최근 답글 20개와 같은 말이면 받지 않는다.
+      const { results: others } = await DB.prepare('SELECT p.body FROM tang_posts p JOIN tang_links l ON l.post_id=p.id WHERE l.root_id=? ' +
+        'UNION ALL SELECT body FROM (SELECT p.body FROM tang_posts p JOIN tang_links l ON l.post_id=p.id WHERE p.author=? ORDER BY p.id DESC LIMIT 20)').bind(rootId, viewer).all();
       if (others.some(o => norm(o.body) === norm(body))) return fail('다른 답글과 같은 말이에요. 글 내용에 닿는 내 말로 써 주세요.', 409);
     }
-    const row = await DB.prepare('INSERT INTO tang_replies(post_id,created_at,author,body,request_id) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id')
-      .bind(post.id, now, viewer, body, input.request_id).first();
+    // 답글도 글 표에 넣고, 어디에 단 답글인지는 tang_links에 둔다(한 묶음으로).
+    await DB.batch([
+      DB.prepare('INSERT INTO tang_posts(created_at,author,body,link,archive_id,request_id) VALUES(?,?,?,NULL,NULL,?) ON CONFLICT DO NOTHING').bind(now, viewer, body, input.request_id),
+      DB.prepare('INSERT INTO tang_links(post_id,parent_id,root_id) SELECT id,?,? FROM tang_posts WHERE author=? AND request_id=? ON CONFLICT DO NOTHING').bind(parent.id, rootId, viewer, input.request_id),
+    ]);
+    const row = await DB.prepare('SELECT id FROM tang_posts WHERE author=? AND request_id=?').bind(viewer, input.request_id).first();
     return json({ id: row?.id }, 201);
   }
 
@@ -354,10 +404,7 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
     const used = await DB.prepare('SELECT COALESCE(SUM(bytes),0) AS n FROM tang_photos').first();
     if (used.n + photos.reduce((a, f) => a + f.bytes, 0) > PHOTO_BUDGET) return fail('탕비실 사진 저장 공간이 찼어요. 얌에게 알려 주세요.', 507);
   }
-  if (agent) {
-    if (quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 올려 주세요.', 409);
-    if (await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요.', 429);
-  }
+  if (agent && quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 올려 주세요.', 409);
   const x = xStatus(link) || (!link ? xStatus(body) : null);
   const steps = [];
   if (x) steps.push(DB.prepare("INSERT INTO tang_archives(status_id,url,state) VALUES(?,?,'pending') ON CONFLICT(status_id) DO NOTHING").bind(x.id, x.url));
