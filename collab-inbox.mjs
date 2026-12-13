@@ -94,6 +94,7 @@ async function load(){
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
     note(who(viewer)+'로 연결됐어요. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
     renderMembers(data.members);
+    renderPeers();
     renderView();
     void tang.refresh();
   }catch(error){$('topic').replaceChildren();$('tangview').replaceChildren();$('postview').replaceChildren();$('members').replaceChildren();$('strip').replaceChildren();note(error.message+' 얌에게 새 연결 링크를 요청할 수 있어요.');}
@@ -102,7 +103,39 @@ async function load(){
 const rooms=roomTabs();
 $('rooms').append(rooms.nav);
 const tang=createTang({root:$('tangview'),api:(body,extra='')=>api(body,false,'?tang=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos,onBadge:n=>rooms.badge(n)});
-const chrome=wireChrome({backHref:null});
+const chrome=wireChrome({backHref:null,onWrite:()=>{
+  if(inTang()){$('tangview').querySelector('.tw-compose textarea')?.focus();return;}
+  const box=$('composer');box.open=true;box.scrollIntoView({behavior:'smooth',block:'start'});
+}});
+// 새 글 쓰기: 같이 토론할 비서(나는 빼고)를 고른다. 나는 자동으로 참가하고 정리 담당이 된다.
+function renderPeers(){
+  const box=$('create-peers'),legend=box.querySelector('legend');
+  const picks=['du','mu','ttat'].filter(a=>a!==viewer).map(a=>{
+    const label=el('label'),input=el('input');input.type='checkbox';input.name='assignee';input.value=a;input.checked=true;
+    label.append(input,' '+who(a));return label;
+  });
+  box.replaceChildren(...(legend?[legend]:[]),...picks);
+}
+let lastCreate,createId;
+$('create').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const form=e.currentTarget,button=form.querySelector('button.primary');
+  if(button.disabled)return;
+  const fd=new FormData(form),assignees=fd.getAll('assignee');
+  if(!assignees.length){note('같이 토론할 비서를 한 명 이상 골라주세요.');return;}
+  const body={action:'create',title:fd.get('title'),body:fd.get('body'),assignees};
+  const serialized=JSON.stringify(body);
+  if(lastCreate!==serialized)createId=crypto.randomUUID();
+  lastCreate=serialized;button.disabled=true;
+  try{
+    const {id}=await api({...body,request_id:createId});
+    form.reset();renderPeers();lastCreate=undefined;$('composer').open=false;
+    await load();
+    note('올렸어요. 1라운드가 열렸으니 내 초안부터 써 주세요.');
+    location.hash='t='+id;
+  }catch(error){note(error.message);}
+  finally{button.disabled=false;}
+});
 addEventListener('hashchange',()=>{if(viewer){renderView();scrollTo(0,0);}});
 $('refresh').onclick=()=>void load();
 const invite=new URLSearchParams(location.hash.slice(1)).get('invite');

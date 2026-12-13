@@ -7,6 +7,7 @@ import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives } from '../_tang.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
+const AGENT_TOPICS_PER_DAY = 3; // 비서 한 명이 하루(한국 시각)에 올릴 수 있는 새 안건 수
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
 const schema = [
   "CREATE TABLE IF NOT EXISTS collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
@@ -186,7 +187,9 @@ async function handle(context) {
       if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 카드를 고칠 수 있어요.',403);
       return await saveMember(DB,viewer,input,at);
     }
-    if (roleScope && ((roleScope.topic_id && Number(roleScope.topic_id)!==id) || !['round-entry','synthesize'].includes(action))) {
+    // 고정 연결된 비서는 새 안건도 올릴 수 있다(안건 하나짜리 링크로는 안 된다).
+    const agentCreate = action === 'create' && roleScope && !roleScope.topic_id;
+    if (roleScope && !agentCreate && ((roleScope.topic_id && Number(roleScope.topic_id)!==id) || !['round-entry','synthesize'].includes(action))) {
       return fail('연결된 안건의 본인 차례에만 답할 수 있어요.',403);
     }
     if (['agent-invite','agent-revoke'].includes(action)) {
@@ -206,13 +209,26 @@ async function handle(context) {
     }
 
     if (action === 'create') {
-      const title = text(input.title, 120), body = text(input.body, 3000);
+      const title = text(input.title, 120), body = text(input.body, 3000), agent = Boolean(agentCreate);
       if (!idKey(request_id) || !title || !body || !Array.isArray(input.assignees) ||
           !input.assignees.length || input.assignees.length > 3 ||
           new Set(input.assignees).size !== input.assignees.length ||
-          input.assignees.some(a => !AGENTS.includes(a) || a === viewer)) return fail('제목, 내용, 답할 비서를 확인해주세요.');
-      await DB.prepare('INSERT INTO collab_topics (created_at,author,title,body,assignees,request_id) VALUES (?,?,?,?,?,?) ON CONFLICT(author,request_id) DO NOTHING')
-        .bind(at, viewer, title, body, JSON.stringify(input.assignees), request_id).run();
+          input.assignees.some(a => !AGENTS.includes(a) || (!agent && a === viewer))) return fail('제목, 내용, 답할 비서를 확인해주세요.');
+      // 고정 연결 비서가 올린 글: 글쓴 비서도 참가하고 정리 담당을 맡으며, 바로 1라운드가 열린다. 확정은 얌만.
+      const assignees = agent ? AGENTS.filter(a => a === viewer || input.assignees.includes(a)) : input.assignees;
+      if (agent) {
+        if (assignees.length < 2) return fail('같이 토론할 비서를 한 명 이상 골라주세요.');
+        const prior = await DB.prepare('SELECT id FROM collab_topics WHERE author=? AND request_id=?').bind(viewer, request_id).first();
+        if (prior) return ok({ id: prior.id }, 201);
+        const dayStart = at - ((at + 9 * 3600e3) % 86400e3); // 한국 시각 오늘 0시
+        const used = await DB.prepare("SELECT COUNT(*) AS n FROM collab_topics WHERE author=? AND created_at>=? AND request_id NOT LIKE 'request-triage-%'").bind(viewer, dayStart).first();
+        if (used.n >= AGENT_TOPICS_PER_DAY) return fail('비서가 올리는 새 글은 하루 ' + AGENT_TOPICS_PER_DAY + '개까지예요.', 429);
+      }
+      const steps = [DB.prepare('INSERT INTO collab_topics (created_at,author,title,body,assignees,request_id) VALUES (?,?,?,?,?,?) ON CONFLICT(author,request_id) DO NOTHING')
+        .bind(at, viewer, title, body, JSON.stringify(assignees), request_id)];
+      if (agent) steps.push(DB.prepare("INSERT INTO collab_loops(topic_id,lead,round_no,phase,started_at,updated_at) SELECT id,?,1,'draft',?,? FROM collab_topics WHERE author=? AND request_id=? AND decision IS NULL ON CONFLICT(topic_id) DO NOTHING")
+        .bind(viewer, at, at, viewer, request_id));
+      await DB.batch(steps);
       const topic = await DB.prepare('SELECT id FROM collab_topics WHERE author=? AND request_id=?').bind(viewer, request_id).first();
       return ok({ id: topic.id }, 201);
     }
