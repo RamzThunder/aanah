@@ -39,6 +39,11 @@ export function setupHomeInstall(win, doc) {
   });
   button.addEventListener('click', async () => {
     if (busy || mode() === 'hidden') return;
+    if (!['android','samsung'].includes(mode())) {
+      // Safari's browser toolbar can add this page; the Web Share sheet cannot.
+      showHelp(hint.hidden);
+      return;
+    }
     const current = prompt;
     prompt = null;
     busy = true;
@@ -49,7 +54,6 @@ export function setupHomeInstall(win, doc) {
       } else if (typeof win.navigator.share === 'function') {
         // Do not await before calling: request must keep the user's tap activation.
         await win.navigator.share({ title: '아나!', url: new URL('/',win.location.href).href });
-        if (mode() === 'ios' || mode() === 'other-ios') showHelp(true);
       } else {
         showHelp(true);
       }

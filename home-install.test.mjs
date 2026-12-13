@@ -23,18 +23,19 @@ function makeView(userAgent, share) {
   setupHomeInstall(win,{querySelector:(q)=>q==='[data-home-install]'?button:hint});
   return {handlers,button,hint};
 }
-test('top-bar button invokes iPhone native sharing only on tap', async () => {
-  const sent = [];
-  const {handlers,button,hint}=makeView('iPhone Safari', async data=>{sent.push(data);});
+test('iPhone tap directly shows and toggles the toolbar icon guide without invoking sharing', async () => {
+  const {handlers,button,hint}=makeView('iPhone Safari', async()=>assert.fail('must not open link sharing'));
   assert.equal(button.hidden,false);
   assert.equal(hint.hidden,true);
-  assert.equal(sent.length,0);
-  const result=handlers.click();
-  assert.deepEqual(sent,[{title:'아나!',url:'https://example.test/'}]);
-  await result;
+  await handlers.click();
   assert.equal(hint.hidden,false);
+  await handlers.click();
+  assert.equal(hint.hidden,true);
+  await handlers.click();
   handlers.close();
   assert.equal(hint.hidden,true);
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+  assert.match(html,/data-install-help="ios"[^]*?Safari 주소창 옆[^]*?공유<\/b>[^]*?홈 화면에 추가<\/b>/);
 });
 test('Android tap prefers install when it is available; unsupported browsers show steps', async () => {
   let prompts = 0;
@@ -51,7 +52,7 @@ test('Android tap prefers install when it is available; unsupported browsers sho
   assert.equal(fallback.hint.hidden,false);
 });
 test('share cancellation has a browser-menu fallback',async()=>{
-  const {handlers,hint}=makeView('iPhone Safari',async()=>{throw new DOMException('cancelled','AbortError');});
+  const {handlers,hint}=makeView('Android Chrome',async()=>{throw new DOMException('cancelled','AbortError');});
   await handlers.click();
   assert.equal(hint.hidden,false);
 });
