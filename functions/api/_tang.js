@@ -158,6 +158,31 @@ function reactionsOf(post, replies, hearts) {
   if (post.author !== 'admin') return null;
   return Object.fromEntries(AGENTS.map(a => [a, { heart: hearts.includes(a), reply: replies.some(r => r.author === a) }]));
 }
+// @멘션: 이름(@듀)이나 아이디(@du)로 부른다. 한글 이름 뒤에 조사가 붙어도 된다(@듀에게).
+const MENTION_BY = { 얌: 'admin', 듀: 'du', 뮤: 'mu', 땃: 'ttat', yam: 'admin', du: 'du', mu: 'mu', ttat: 'ttat' };
+const MENTION = /(?<![A-Za-z0-9_.@])@(얌|듀|뮤|땃|yam|du|mu|ttat)(?![A-Za-z0-9_])/g;
+export function mentionsOf(text) {
+  return [...new Set([...String(text || '').matchAll(MENTION)].map(m => MENTION_BY[m[1]]))];
+}
+// 멘션 차례: 다른 사람이 글이나 답글에서 @로 부른 비서는, 그 뒤에 자기 답글을 달 때까지 차례다.
+// 새벽 1~6시에 부른 건 6시에 차례가 된다. replies는 id 순서여야 한다.
+function calledOf(post, replies, now) {
+  const out = [];
+  for (const a of AGENTS) {
+    let last = null;
+    if (post.author !== a && mentionsOf(post.body).includes(a)) last = { id: 0, at: post.created_at };
+    for (const r of replies) if (r.author !== a && mentionsOf(r.body).includes(a)) last = { id: r.id, at: r.created_at };
+    if (!last || now < dueAt(last.at)) continue;
+    if (!replies.some(r => r.author === a && r.id > last.id)) out.push(a);
+  }
+  return out;
+}
+function waitingOf(post, replies, hearts, now) {
+  const reactions = reactionsOf(post, replies, hearts);
+  const react = reactions && now >= dueAt(post.created_at) ? AGENTS.filter(x => !(reactions[x].heart && reactions[x].reply)) : [];
+  const called = calledOf(post, replies, now);
+  return { reactions, react, called, waiting: AGENTS.filter(a => react.includes(a) || called.includes(a)) };
+}
 export async function loadTimeline(DB, viewer, { before, saved, post } = {}) {
   const args = [], conds = [];
   if (before) { conds.push('p.id<?'); args.push(before); }
@@ -185,11 +210,10 @@ export async function loadTimeline(DB, viewer, { before, saved, post } = {}) {
     posts: shown.map(p => {
       const rs = replies.filter(r => r.post_id === p.id), hs = hearts.filter(h => h.post_id === p.id).map(h => h.author);
       const a = p.archive_id ? arch.get(p.archive_id) : null;
-      const reactions = reactionsOf(p, rs, hs);
-      const waiting = reactions && now >= dueAt(p.created_at) ? AGENTS.filter(x => !(reactions[x].heart && reactions[x].reply)) : [];
+      const { reactions, waiting, called } = waitingOf(p, rs, hs, now);
       return { id: p.id, created_at: p.created_at, author: p.author, body: p.body, link: p.link, replies: rs, hearts: hs, hearted: hs.includes(viewer),
         bookmarked: marks2.includes(p.id), photos: photos.filter(f => f.post_id === p.id).map(({ idx, width, height }) => ({ idx, width, height })),
-        reactions, waiting, quote: a ? { ...a, partial: Boolean(a.partial), has_video: Boolean(a.has_video) } : null };
+        reactions, waiting, called, quote: a ? { ...a, partial: Boolean(a.partial), has_video: Boolean(a.has_video) } : null };
     }),
     next_before: posts.length > shown.length ? shown.at(-1).id : null,
   };
@@ -218,34 +242,41 @@ function readPhotos(list) {
   return out;
 }
 
-// 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 반응 차례. 새벽 1~6시에는 비운다.
+// 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 차례: 얌 새 글 반응(react)과 @멘션(called). 새벽 1~6시에는 비운다.
 export async function tangTurns(DB, now = Date.now()) {
   if (quiet(now)) return [];
-  const { results } = await DB.prepare(
-    "SELECT p.id,p.created_at," +
-    "(SELECT json_group_array(author) FROM tang_hearts h WHERE h.post_id=p.id) AS hearts," +
-    "(SELECT json_group_array(author) FROM tang_replies r WHERE r.post_id=p.id) AS replies " +
-    "FROM tang_posts p WHERE p.author='admin' ORDER BY p.id DESC LIMIT 50"
-  ).all();
+  const { results: posts } = await DB.prepare('SELECT id,created_at,author,body FROM tang_posts ORDER BY id DESC LIMIT 50').all();
+  if (!posts.length) return [];
+  const ids = posts.map(p => p.id), marks = ids.map(() => '?').join(',');
+  const [r, h] = await DB.batch([
+    DB.prepare('SELECT id,post_id,created_at,author,body FROM tang_replies WHERE post_id IN (' + marks + ') ORDER BY id').bind(...ids),
+    DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...ids),
+  ]);
   const turns = [];
-  for (const row of results) {
-    if (now < dueAt(row.created_at)) continue;
-    const hs = JSON.parse(row.hearts || '[]'), rs = JSON.parse(row.replies || '[]');
-    const waiting = AGENTS.filter(a => !(hs.includes(a) && rs.includes(a)));
-    if (waiting.length) turns.push({ id: row.id, created_at: row.created_at, waiting });
+  for (const p of posts) {
+    const rs = r.results.filter(x => x.post_id === p.id), hs = h.results.filter(x => x.post_id === p.id).map(x => x.author);
+    const { react, called, waiting } = waitingOf(p, rs, hs, now);
+    if (waiting.length) turns.push({ id: p.id, created_at: p.created_at, author: p.author, waiting, react, called });
   }
   return turns;
 }
 
 // ---- 쓰기 ----
 // 비서가 오늘(한국 시각) 쓴 새 글 수. 얌 글에 단 답글은 세지 않는다.
+// 나를 @로 부른 글에 단 답글도 세지 않는다.
 async function usedToday(DB, author, now) {
   const start = kstDayStart(now);
-  const row = await DB.prepare(
-    "SELECT (SELECT count(*) FROM tang_posts WHERE author=? AND created_at>=?) + " +
-    "(SELECT count(*) FROM tang_replies r JOIN tang_posts p ON p.id=r.post_id WHERE r.author=? AND r.created_at>=? AND p.author<>'admin') AS n"
-  ).bind(author, start, author, start).first();
-  return row.n;
+  const { results } = await DB.prepare(
+    "SELECT p.author AS post_author,p.body AS post_body," +
+    "(SELECT json_group_array(json_object('author',m.author,'body',m.body)) FROM tang_replies m WHERE m.post_id=p.id AND m.author<>?) AS others " +
+    "FROM tang_replies r JOIN tang_posts p ON p.id=r.post_id WHERE r.author=? AND r.created_at>=? AND p.author<>'admin'"
+  ).bind(author, author, start).all();
+  const posts = await DB.prepare('SELECT count(*) AS n FROM tang_posts WHERE author=? AND created_at>=?').bind(author, start).first();
+  const counted = results.filter(x => !calledHere(author, x.post_author, x.post_body, JSON.parse(x.others || '[]')));
+  return posts.n + counted.length;
+}
+function calledHere(agent, postAuthor, postBody, others) {
+  return (postAuthor !== agent && mentionsOf(postBody).includes(agent)) || others.some(o => o.author !== agent && mentionsOf(o.body).includes(agent));
 }
 
 export async function tangWrite(DB, viewer, input, now = Date.now()) {
@@ -293,13 +324,16 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
   if (!key(input.request_id)) return fail('요청 번호가 필요해요.');
 
   if (action === 'reply') {
-    const post = await DB.prepare('SELECT id,author FROM tang_posts WHERE id=?').bind(input.post_id).first();
+    const post = await DB.prepare('SELECT id,author,body FROM tang_posts WHERE id=?').bind(input.post_id).first();
     if (!post) return fail('없는 글이에요.', 404);
     const prior = await DB.prepare('SELECT id FROM tang_replies WHERE post_id=? AND author=? AND request_id=?').bind(post.id, viewer, input.request_id).first();
     if (prior) return json({ id: prior.id }, 201);
     if (agent) {
       if (quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 써 주세요.', 409);
-      if (post.author !== 'admin' && await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요(얌 글 답글은 빼고).', 429);
+      if (post.author !== 'admin') {
+        const { results: others } = await DB.prepare('SELECT author,body FROM tang_replies WHERE post_id=? AND author<>?').bind(post.id, viewer).all();
+        if (!calledHere(viewer, post.author, post.body, others) && await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요(얌 글 답글과 나를 부른 글 답글은 빼고).', 429);
+      }
       // 따라 하기·템플릿 답글 막기: 같은 글의 다른 답글이나 내 최근 답글과 같은 말이면 받지 않는다.
       const { results: others } = await DB.prepare('SELECT body FROM tang_replies WHERE post_id=? UNION ALL SELECT body FROM (SELECT body FROM tang_replies WHERE author=? ORDER BY id DESC LIMIT 20)').bind(post.id, viewer).all();
       if (others.some(o => norm(o.body) === norm(body))) return fail('다른 답글과 같은 말이에요. 글 내용에 닿는 내 말로 써 주세요.', 409);

@@ -220,8 +220,14 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tw-gone{color:var(--sub)}
 .tw-linkcard{grid-template-columns:1fr auto;align-items:center}
 .tw-quote-state{color:var(--sub);font-size:.88rem}
-.tw-react{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:.82rem;color:var(--sub)}
-.tw-react .done{color:var(--ink);font-weight:600}
+.tw-react{margin-top:8px;font-size:.82rem}
+.tw-mention{color:#1d9bf0}
+.tw-mention-wrap{display:grid}
+.tw-suggest{margin-top:4px;background:#fff;border:1px solid var(--tw-line);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.12);display:grid;padding:4px 0;max-width:320px}
+.tw-suggest[hidden]{display:none}
+.tw-suggest-item{border:0;border-radius:0;background:none;display:flex;align-items:center;gap:10px;text-align:left;padding:8px 14px;min-height:48px;font-weight:400}
+.tw-suggest-item b{font-weight:700}
+.tw-suggest-item.on{background:var(--soft)}
 .tw-mine{color:var(--red);font-weight:700}
 /* 버튼 다섯 개를 같은 간격으로(맨 왼쪽 답글, 맨 오른쪽 공유) */
 .tw-actions{display:flex;align-items:center;justify-content:space-between;margin:4px -8px 0}

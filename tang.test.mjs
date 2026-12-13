@@ -223,3 +223,74 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
   }
 });
 
+
+test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 하루 상한에서 빼기, 새벽', async () => {
+  const realNow = Date.now;
+  let now = Date.UTC(2026, 11, 14, 3, 0); // 한국 시각 12:00
+  Date.now = () => now;
+  try {
+    const sql = new DatabaseSync(':memory:');
+    const env = { DB: sqliteBinding(sql), ADMIN_PASSWORD: 'fixture-admin', COLLAB_ENABLED: '1',
+      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat') };
+    let n = 0;
+    const hit = async (token, input) => {
+      const request = new Request('https://aanah.fyi/api/admin/collab?tang=1', {
+        method: input ? 'POST' : 'GET',
+        headers: { authorization: 'Bearer ' + token, ...(input && { 'content-type': 'application/json' }) },
+        body: input ? JSON.stringify({ request_id: 'request-' + (++n), ...input }) : undefined,
+      });
+      const res = await onRequest({ request, env });
+      return [res.status, await res.json()];
+    };
+    const turns = async who => (await (await turnsRequest({ request: new Request('https://aanah.fyi/api/collab-turns' + (who ? '?for=' + who : '')), env })).json()).turns.filter(t => t.kind === 'tang');
+    const timeline = async (token = 'fixture-admin') => (await hit(token))[1].posts;
+
+    // 뮤가 쓴 글에서 @듀에게 → 듀 차례(멘션), 뮤·땃은 아님
+    const [, p1] = await hit('fixture-mu', { action: 'post', body: '이거 @듀에게 물어볼래요. 메일 주소 test@ttat.kr은 멘션 아님' });
+    let tl = await timeline('fixture-du');
+    assert.deepEqual(tl[0].waiting, ['du']);
+    assert.deepEqual(tl[0].called, ['du']);
+    let t = await turns('du');
+    assert.equal(t.length, 1);
+    assert.equal(t[0].phase, 'mention');
+    assert.match(t[0].text, /뮤 글에서 @부름 · 듀 답글 차례/);
+    assert.equal((await turns('ttat')).length, 0);
+
+    // 듀가 오늘 새 글 2개를 이미 써도, 나를 부른 글에는 답글을 달 수 있다.
+    await hit('fixture-du', { action: 'post', body: '하나' });
+    await hit('fixture-du', { action: 'post', body: '둘' });
+    assert.equal((await hit('fixture-du', { action: 'reply', post_id: p1.id, body: '네 제가 볼게요' }))[0], 201);
+    assert.equal((await turns('du')).length, 0);
+    // 그 답글은 상한에 안 들어가지만, 새 글은 여전히 막힌다.
+    assert.equal((await hit('fixture-du', { action: 'post', body: '셋' }))[0], 429);
+
+    // 답글 속에서 다시 부르면 다시 차례: 얌이 @du(아이디)로 부름
+    await hit('fixture-admin', { action: 'reply', post_id: p1.id, body: '@du 하나 더 부탁해' });
+    tl = await timeline('fixture-du');
+    assert.deepEqual(tl.find(p => p.id === p1.id).waiting, ['du']);
+    await hit('fixture-du', { action: 'reply', post_id: p1.id, body: '추가로 챙겼어요' });
+    assert.deepEqual((await timeline('fixture-du')).find(p => p.id === p1.id).waiting, []);
+
+    // 스스로 부른 건 차례가 아니다.
+    const [, p2] = await hit('fixture-ttat', { action: 'post', body: '@땃 메모' });
+    assert.deepEqual((await timeline()).find(p => p.id === p2.id).waiting, []);
+
+    // 얌 글에서 부르면 반응 차례와 멘션이 겹쳐도 한 번만
+    await hit('fixture-admin', { action: 'post', body: '@뮤 이거 봐' });
+    t = await turns('mu');
+    const yamPost = t.find(x => x.phase === 'react');
+    assert.ok(yamPost);
+    assert.deepEqual(yamPost.waiting, ['du', 'mu', 'ttat']);
+    assert.deepEqual(yamPost.called, ['mu']);
+    assert.doesNotMatch(yamPost.text, /@부름/);
+
+    // 새벽에 부르면 6시에 차례
+    now = Date.UTC(2026, 11, 14, 17, 0); // 한국 2시
+    const [, p4] = await hit('fixture-admin', { action: 'post', body: '새벽 질문 @땃' });
+    assert.deepEqual((await timeline()).find(p => p.id === p4.id).called, []);
+    now = Date.UTC(2026, 11, 14, 21, 5); // 한국 6:05
+    assert.deepEqual((await timeline()).find(p => p.id === p4.id).called, ['ttat']);
+  } finally {
+    Date.now = realNow;
+  }
+});

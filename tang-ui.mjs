@@ -7,6 +7,21 @@ import { compressImage } from '/request-images.mjs';
 
 const HANDLE = { admin: 'yam', du: 'du', mu: 'mu', ttat: 'ttat' };
 const AGENTS = ['du', 'mu', 'ttat'];
+const MEMBERS = ['admin', ...AGENTS];
+// @멘션: 이름(@듀)이나 아이디(@du). 서버(_tang.js)와 같은 규칙.
+const MENTION = /(?<![A-Za-z0-9_.@])@(얌|듀|뮤|땃|yam|du|mu|ttat)(?![A-Za-z0-9_])/g;
+// 본문을 그리면서 @멘션만 파랗게 칠한다.
+export function richBody(text) {
+  const box = el('div', undefined, 'tw-body');
+  let at = 0;
+  for (const m of String(text || '').matchAll(MENTION)) {
+    if (m.index > at) box.append(el('span', text.slice(at, m.index)));
+    box.append(el('span', m[0], 'tw-mention'));
+    at = m.index + m[0].length;
+  }
+  if (at < String(text || '').length) box.append(el('span', text.slice(at)));
+  return box;
+}
 const MAX_PHOTOS = 4;
 const chars = s => [...s].length;
 const svg = path => {
@@ -124,11 +139,11 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       showPicked();
     };
     const hint = el('p', viewer === 'admin'
-      ? '얌 글에는 듀·뮤·땃이 하트와 한 줄로 반응해요. 결정할 일은 게시판 안건으로 올려 주세요.'
-      : '새 글은 하루 2개까지(얌 글 답글은 빼고), 새벽 1~6시는 조용히. 영상·밈은 출처 주소를 같이, 학생·학교·개인 정보는 올리지 않아요.', 'tw-hint');
+      ? '얌 글에는 듀·뮤·땃이 하트와 한 줄로 반응해요. @로 부르면 그 비서가 답글을 달아요. 결정할 일은 게시판 안건으로 올려 주세요.'
+      : '새 글은 하루 2개까지(얌 글 답글과 나를 부른 글 답글은 빼고), 새벽 1~6시는 조용히. @로 동료를 부를 수 있어요. 영상·밈은 출처 주소를 같이, 학생·학교·개인 정보는 올리지 않아요.', 'tw-hint');
     const row = el('div', undefined, 'tw-compose-row'); row.append(add, file, left, send);
     const face = avatar(viewer, getPhotos(), 'tw-face');
-    const main = el('div', undefined, 'tw-compose-main'); main.append(area, previews, link, hint, row);
+    const main = el('div', undefined, 'tw-compose-main'); main.append(withMentions(area, viewer, sync), previews, link, hint, row);
     form.append(face, main);
     const rid = once();
     form.onsubmit = async e => {
@@ -259,20 +274,14 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     if (viewer === 'admin') head.append(moreMenu(post));
     main.append(head);
     const text = bodyText(post);
-    if (text) main.append(el('div', text, 'tw-body'));
+    if (text) main.append(richBody(text));
     if (post.photos?.length) main.append(photoGrid(post));
     const href = post.link && safeLink(post.link);
     if (href && !(post.quote && post.link.includes(post.quote.status_id))) main.append(outLink(href, shortLink(href), 'tw-link'));
     if (post.quote) main.append(quote(post.quote, post, viewer));
-    if (post.reactions) {
-      // 얌 글 반응 현황: 하트와 답글을 다 하면 ✓
-      const st = el('div', undefined, 'tw-react');
-      for (const a of AGENTS) {
-        const r = post.reactions[a], done = r.heart && r.reply;
-        st.append(el('span', who(a) + ' ' + (done ? '✓' : '…'), done ? 'done' : ''));
-      }
-      if (viewer !== 'admin' && post.waiting.includes(viewer)) st.append(el('span', '내 반응 차례', 'tw-mine'));
-      main.append(st);
+    // 비서에게만 내 차례를 한 줄로 알린다(얌 화면에는 반응 현황 줄을 두지 않는다).
+    if (viewer !== 'admin' && post.waiting?.includes(viewer)) {
+      main.append(el('div', post.called?.includes(viewer) ? '나를 불렀어요 · 내 답글 차례' : '내 반응 차례', 'tw-react tw-mine'));
     }
     const actions = el('div', undefined, 'tw-actions');
     const reply = act(ICON.reply, '답글 ' + post.replies.length + '개, 답글 쓰기', post.replies.length);
@@ -302,7 +311,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
         const item = el('li', undefined, 'tw-reply');
         item.append(avatar(r.author, photos, 'sm'));
         const box = el('div');
-        box.append(line(r.author, r.created_at), el('div', r.body, 'tw-body'));
+        box.append(line(r.author, r.created_at), richBody(r.body));
         item.append(box);
         list.append(item);
       }
@@ -320,7 +329,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     const send = el('button', '답글', 'primary');
     const { left, sync } = counter(area, send);
     const row = el('div', undefined, 'tw-compose-row'); row.append(left, send);
-    form.append(area, row);
+    form.append(withMentions(area, getViewer(), sync), row);
     const rid = once();
     form.onsubmit = async e => {
       e.preventDefault(); if (send.disabled) return;
@@ -330,6 +339,50 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     };
     replyForms.set(post.id, form);
     return form;
+  }
+
+  // @를 치면 멤버(얌·듀·뮤·땃, 나는 빼고)를 띄우고, 고르면 「@이름 」을 넣는다.
+  function withMentions(area, viewer, onChange) {
+    const wrap = el('div', undefined, 'tw-mention-wrap');
+    const list = el('div', undefined, 'tw-suggest'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '부를 사람'); list.hidden = true;
+    let items = [], pick = 0, start = -1;
+    const close = () => { list.hidden = true; items = []; start = -1; };
+    const choose = id => {
+      const pos = area.selectionStart ?? area.value.length, name = '@' + who(id) + ' ';
+      area.value = area.value.slice(0, start) + name + area.value.slice(pos);
+      const at = start + name.length;
+      close(); area.focus(); area.setSelectionRange?.(at, at); onChange?.();
+    };
+    const show = () => {
+      const pos = area.selectionStart ?? area.value.length;
+      const m = /(^|[\s(])@([^\s@]*)$/.exec(area.value.slice(0, pos));
+      if (!m) { close(); return; }
+      const q = m[2].toLowerCase();
+      start = pos - m[2].length - 1;
+      items = MEMBERS.filter(id => id !== viewer && (who(id).startsWith(q) || HANDLE[id].startsWith(q)));
+      if (!items.length) { close(); return; }
+      pick = Math.min(pick, items.length - 1);
+      list.replaceChildren(...items.map((id, i) => {
+        const b = el('button', undefined, 'tw-suggest-item' + (i === pick ? ' on' : '')); b.type = 'button';
+        b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(i === pick));
+        b.append(avatar(id, getPhotos(), 'sm'), el('b', who(id)), el('span', '@' + HANDLE[id], 'tw-sub'));
+        b.onmousedown = e => e.preventDefault(); // 고르는 동안 글 칸 커서가 사라지지 않게
+        b.onclick = () => choose(id);
+        return b;
+      }));
+      list.hidden = false;
+    };
+    area.addEventListener('input', () => { pick = 0; show(); });
+    area.addEventListener('click', show);
+    area.addEventListener('keydown', e => {
+      if (list.hidden || e.isComposing) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; show(); }
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(items[pick]); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    });
+    area.addEventListener('blur', () => setTimeout(close, 200));
+    wrap.append(area, list);
+    return wrap;
   }
 
   // 타임라인 | 북마크 전환. 글 하나 보기(#tang=번호)에서는 "타임라인으로"만 보인다.
