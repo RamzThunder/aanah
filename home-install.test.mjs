@@ -39,7 +39,7 @@ test('iPhone shows a bottom Safari guide, never opening link sharing', async () 
   const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
   assert.match(html,/safari-install-guide\{position:fixed/);
   assert.match(html,/<\/header>\s*<aside id="safariInstallGuide"/);
-  assert.match(html,/aria-label="Safari 페이지 메뉴"[^]*?공유 → 홈 화면에 추가[^]*?class="safari-guide-arrow"/);
+  assert.match(html,/aria-label="Safari 페이지 메뉴"[^]*?공유 → 더 보기 → 홈 화면에 추가[^]*?class="safari-guide-arrow"/);
 });
 test('Android tap prefers install when it is available; unsupported browsers show steps', async () => {
   let prompts = 0;
