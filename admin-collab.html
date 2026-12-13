@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>비서 협업함 · 아나!</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/admin-collab.css">
+</head>
+<body>
+<main>
+  <a href="/admin">← 아나! 관리</a>
+  <header><div><p class="eyebrow">관리 · lit-war 시험 운영</p><h1>비서 협업함</h1><p>누구의 의견을 기다리는지, 얌이 결정할 일이 뭔지 한눈에.</p></div><button id="refresh" hidden>새로고침</button></header>
+  <form class="panel" id="login" hidden><label>관리자 비밀번호 <input type="password" name="key" required autocomplete="current-password"></label><button class="primary">열기</button></form>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <section id="board" hidden>
+    <nav aria-label="안건 보기"><button id="all" aria-pressed="true">전체 안건</button><button id="review" aria-pressed="false">얌 결정 대기</button></nav>
+    <details class="panel" id="composer">
+      <summary>새 안건 올리기</summary>
+      <form id="create">
+        <button type="button" id="sample">lit-war 예시 채우기</button>
+        <label>제목 <input name="title" required maxlength="120"></label>
+        <label>안건 내용 <textarea name="body" required maxlength="3000" rows="4"></textarea></label>
+        <fieldset><legend>의견을 받을 비서</legend>
+          <label><input type="checkbox" name="assignee" value="du"> 듀</label>
+          <label><input type="checkbox" name="assignee" value="mu"> 뮤</label>
+          <label><input type="checkbox" name="assignee" value="ttat"> 땃</label>
+        </fieldset>
+        <button class="primary">의견 요청</button>
+      </form>
+    </details>
+    <div id="topics"></div>
+    <button id="more" hidden>이전 안건 더 보기</button>
+  </section>
+</main>
+<script type="module" src="/admin-collab.mjs"></script>
+</body>
+</html>

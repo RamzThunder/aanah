@@ -1,0 +1,20 @@
+*{box-sizing:border-box}[hidden]{display:none!important}
+:root{color-scheme:light;--navy:#193f7c;--ink:#203a60;--muted:#536985;--line:#d8e5f2;--pale:#f6faff}
+body{margin:0;background:var(--pale);color:var(--ink);font:16px/1.55 system-ui,sans-serif;word-break:keep-all}
+main{max-width:800px;margin:auto;padding:24px 16px 52px}
+a{color:var(--navy);font-weight:700}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:20px 0}
+h1,h2{color:var(--navy);margin:0}header p{margin:.25em 0}.eyebrow{font-size:.8rem;font-weight:750;color:var(--muted)}
+.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 14px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+button,input,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 12px;font-weight:700;cursor:pointer;min-height:42px}
+button[aria-pressed=true]{background:#e9f2ff;border-color:#7aa5e0}.primary{background:var(--navy);color:white}
+button:disabled{opacity:.55;cursor:wait}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #6098de;outline-offset:2px}
+form{display:grid;gap:10px;margin-top:12px}form>button{justify-self:start}
+label{font-weight:620}input:not([type=checkbox]),textarea{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:9px;background:white}
+fieldset{border:1px solid var(--line);border-radius:9px}fieldset label{display:inline-flex;align-items:center;gap:4px;margin-right:12px;min-height:36px}
+summary{cursor:pointer;color:var(--navy);font-weight:750}article h2{font-size:1.12rem}.meta{color:var(--muted);font-size:.89rem;margin:.25em 0}.body{white-space:pre-wrap;overflow-wrap:anywhere}
+.reply{border-left:3px solid var(--line);padding-left:12px;margin:12px 0}.reply p{margin:.2em 0}.decision{border-left-color:#397d66}.thread{margin-top:14px}
+#notice{min-height:1em;color:#87422c}#notice:empty{margin:0;min-height:0}
+@media(max-width:440px){header{align-items:start}main{padding-inline:12px}.panel{padding:13px}}

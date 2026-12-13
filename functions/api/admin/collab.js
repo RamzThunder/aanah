@@ -1,0 +1,147 @@
+import { isAdmin, json, sha256 } from '../_lib.js';
+
+const AGENTS = ['du', 'mu', 'ttat'];
+const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
+const schema = [
+  "CREATE TABLE IF NOT EXISTS collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
+  "CREATE TABLE IF NOT EXISTS collab_replies (id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL REFERENCES collab_topics(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(topic_id,author,request_id))",
+  "CREATE INDEX IF NOT EXISTS collab_replies_topic ON collab_replies(topic_id,id)",
+];
+const ok = (data, status) => json(data, status);
+const fail = (error, status = 400) => ok({ error }, status);
+const text = (s, max) => typeof s === 'string' && s.trim().length && s.trim().length <= max ? s.trim() : '';
+const idKey = s => typeof s === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(s);
+const validId = id => Number.isSafeInteger(id) && id > 0;
+
+async function actor(request, env) {
+  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') || '')?.[1];
+  if (!token || token.length > 512) return null;
+  if (await isAdmin(request, env)) return 'admin';
+  const digest = await sha256(token);
+  let result = null, matches = 0;
+  for (const key of AGENTS) {
+    const hash = env[KEYS[key]];
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) continue;
+    let diff = 0;
+    for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ digest.charCodeAt(i);
+    if (!diff) { result = key; matches++; }
+  }
+  return matches === 1 ? result : null;
+}
+
+async function readInput(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || '') || !request.body) return null;
+  const reader = request.body.getReader(), decoder = new TextDecoder();
+  let bytes = 0, raw = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if ((bytes += value.byteLength) > 24576) { await reader.cancel(); return null; }
+      raw += decoder.decode(value, { stream: true });
+    }
+    const parsed = JSON.parse(raw + decoder.decode());
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch { return null; }
+}
+
+let setup = new WeakMap();
+async function ready(DB) {
+  if (!setup.has(DB)) {
+    setup.set(DB, DB.batch(schema.map(sql => DB.prepare(sql))).catch(error => { setup.delete(DB); throw error; }));
+  }
+  await setup.get(DB);
+}
+
+export async function onRequest({ request, env }) {
+  if (env.COLLAB_ENABLED !== '1') return fail('협업함이 아직 열리지 않았어요.', 503);
+  const viewer = await actor(request, env);
+  if (!viewer) return fail('협업함에 접근할 권한이 없어요.', 401);
+  if (!env.DB) return fail('협업함 저장소가 아직 연결되지 않았어요.', 503);
+  if (!['GET', 'POST'].includes(request.method)) return fail('지원하지 않는 요청이에요.', 405);
+  if (request.method === 'POST') {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== new URL(request.url).origin) return fail('허용되지 않은 요청이에요.', 403);
+  }
+  const DB = env.DB;
+  try {
+    await ready(DB);
+    if (request.method === 'GET') {
+      const query = new URL(request.url).searchParams;
+      const mine = query.get('mine') === '1';
+      const bindings = [];
+      let where = '';
+      if (mine && viewer !== 'admin') {
+        where = "WHERE t.decision IS NULL AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?) AND NOT EXISTS (SELECT 1 FROM collab_replies r WHERE r.topic_id=t.id AND r.author=?)";
+        bindings.push(viewer, viewer);
+      } else if (mine) {
+        where = "WHERE t.decision IS NULL AND NOT EXISTS (SELECT 1 FROM json_each(t.assignees) a WHERE NOT EXISTS (SELECT 1 FROM collab_replies r WHERE r.topic_id=t.id AND r.author=a.value))";
+      }
+      const rawBefore = query.get('before');
+      if (rawBefore !== null) {
+        const before = Number(rawBefore);
+        if (!validId(before)) return fail('잘못된 페이지 번호예요.');
+        where += (where ? ' AND ' : 'WHERE ') + 't.id < ?';
+        bindings.push(before);
+      }
+      const { results } = await DB.prepare('SELECT t.* FROM collab_topics t ' + where + ' ORDER BY t.id DESC LIMIT 26').bind(...bindings).all();
+      const shown = results.slice(0, 25);
+      const { results: replies } = shown.length ? await DB.prepare(
+        'SELECT id,topic_id,created_at,author,body FROM collab_replies WHERE topic_id IN (' + shown.map(() => '?').join(',') + ') ORDER BY id'
+      ).bind(...shown.map(t => t.id)).all() : { results: [] };
+      const byTopic = new Map();
+      for (const reply of replies) {
+        if (!byTopic.has(reply.topic_id)) byTopic.set(reply.topic_id, []);
+        byTopic.get(reply.topic_id).push(reply);
+      }
+      const topics = shown.map(({ request_id, ...t }) => {
+        const thread = byTopic.get(t.id) || [], assignees = JSON.parse(t.assignees);
+        const waiting = assignees.filter(a => !thread.some(reply => reply.author === a));
+        return { ...t, project: 'lit-war', assignees, waiting, replies: thread, status: t.decision ? 'decided' : waiting.length ? 'waiting' : 'review' };
+      });
+      return ok({ viewer, topics, next_before: results.length > shown.length ? shown.at(-1).id : null });
+    }
+
+    const input = await readInput(request);
+    if (!input) return fail('올바른 JSON을 보내주세요.');
+    const { action, id, request_id } = input;
+    const at = Date.now();
+    if (action === 'create') {
+      const title = text(input.title, 120), body = text(input.body, 3000);
+      if (!idKey(request_id) || !title || !body || !Array.isArray(input.assignees) ||
+          !input.assignees.length || input.assignees.length > 3 ||
+          new Set(input.assignees).size !== input.assignees.length ||
+          input.assignees.some(a => !AGENTS.includes(a) || a === viewer)) return fail('제목, 내용, 답할 비서를 확인해주세요.');
+      await DB.prepare('INSERT INTO collab_topics (created_at,author,title,body,assignees,request_id) VALUES (?,?,?,?,?,?) ON CONFLICT(author,request_id) DO NOTHING')
+        .bind(at, viewer, title, body, JSON.stringify(input.assignees), request_id).run();
+      const topic = await DB.prepare('SELECT id FROM collab_topics WHERE author=? AND request_id=?').bind(viewer, request_id).first();
+      return ok({ id: topic.id }, 201);
+    }
+    if (!validId(id)) return fail('잘못된 안건 번호예요.');
+    if (action === 'reply') {
+      const body = text(input.body, 3000);
+      if (!body || !idKey(request_id)) return fail('답변 내용을 확인해주세요.');
+      const prior = await DB.prepare('SELECT id FROM collab_replies WHERE topic_id=? AND author=? AND request_id=?').bind(id, viewer, request_id).first();
+      if (prior) return ok({ id: prior.id }, 201);
+      const row = await DB.prepare(
+        'INSERT INTO collab_replies (topic_id,created_at,author,body,request_id) SELECT id,?,?,?,? FROM collab_topics WHERE id=? AND decision IS NULL AND (SELECT COUNT(*) FROM collab_replies WHERE topic_id=?) < 30 ON CONFLICT(topic_id,author,request_id) DO NOTHING RETURNING id'
+      ).bind(at, viewer, body, request_id, id, id).first();
+      if (!row) {
+        const replay = await DB.prepare('SELECT id FROM collab_replies WHERE topic_id=? AND author=? AND request_id=?').bind(id, viewer, request_id).first();
+        if (!replay) return fail('닫혔거나 없는 안건이거나, 답변이 30개 찼어요.', 409);
+        return ok({ id: replay.id }, 201);
+      }
+      return ok({ id: row.id }, 201);
+    }
+    if (action === 'decide') {
+      if (viewer !== 'admin') return fail('결정은 관리자만 저장할 수 있어요.', 403);
+      const decision = text(input.decision, 1600);
+      if (!decision) return fail('결정 내용을 입력해주세요.');
+      const result = await DB.prepare('UPDATE collab_topics SET decision=?, decided_at=? WHERE id=? AND decision IS NULL').bind(decision, at, id).run();
+      return result.meta.changes === 1 ? ok({ id }) : fail('이미 결정했거나 없는 안건이에요.', 409);
+    }
+    return fail('지원하지 않는 동작이에요.');
+  } catch {
+    return fail('협업함을 불러오지 못했어요. 잠시 뒤 다시 시도해주세요.', 500);
+  }
+}
