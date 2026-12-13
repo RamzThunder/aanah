@@ -161,8 +161,8 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 /* 탕비실 타임라인: 비공개 계정 트위터처럼. 왼쪽 프사, 이름·자물쇠·@아이디·시간, 본문, 답글·리트윗(막힘)·하트·북마크·공유 */
 #tangview{padding-bottom:8px;--tw-gray:#536471;--tw-line:#eff3f4}
 .tw-lead{margin:0;padding:12px 16px;color:var(--sub);font-size:.9rem;border-bottom:1px solid var(--tw-line)}
-.tw-note{margin:0;padding:8px 16px;color:var(--navy);font-size:.9rem;word-break:break-all}
-.tw-note:empty{display:none}
+.tw-toast{position:fixed;left:50%;bottom:calc(var(--bar) + 20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;max-width:min(90vw,440px);box-sizing:border-box;padding:12px 18px;border-radius:12px;background:#1d9bf0;color:#fff;font-size:.92rem;line-height:1.4;box-shadow:0 4px 16px rgba(0,0,0,.18);word-break:break-all;text-align:center}
+.tw-toast[hidden]{display:none}
 .tw-tabs{padding:0 16px;border-bottom:1px solid var(--tw-line)}
 .tw-face{width:44px;height:44px;border:0}
 .tw-compose{display:flex;gap:12px;padding:12px 16px;border-bottom:8px solid var(--soft)}
@@ -216,10 +216,9 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tw-react{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:.82rem;color:var(--sub)}
 .tw-react .done{color:var(--ink);font-weight:600}
 .tw-mine{color:var(--red);font-weight:700}
-.tw-actions{display:flex;align-items:center;gap:0;margin:4px -8px 0}
-.tw-actions .tw-act{flex:1}
-.tw-actions .mark,.tw-actions .share{flex:0 0 auto;padding:6px 10px}
-.tw-actions .mark{margin-left:auto}
+/* 버튼 다섯 개를 같은 간격으로(맨 왼쪽 답글, 맨 오른쪽 공유) */
+.tw-actions{display:flex;align-items:center;justify-content:space-between;margin:4px -8px 0}
+.tw-actions .tw-act{flex:0 0 auto;min-width:44px}
 .tw-act{display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--tw-gray);padding:6px 8px;min-height:40px;font-weight:400;font-size:.9rem}
 .tw-act svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
 .tw-act.off,.tw-act.off:disabled{color:#c7cfd4;opacity:1;cursor:default}

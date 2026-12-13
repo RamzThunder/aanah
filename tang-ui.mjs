@@ -79,9 +79,16 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   let posts = [], next = null, loading = false, again = false, openReply = null, draft = null, draftFor = null, view = 'all', single = null;
   // 쓰던 글이 새로고침·하트 때문에 지워지지 않게 글쓰기 칸과 답글 칸은 다시 만들지 않고 그대로 쓴다.
   const replyForms = new Map(), unfolded = new Set(), photoCache = new Map();
-  const note = el('p', '', 'tw-note');
-  note.setAttribute('role', 'status');
-  const say = text => { note.textContent = text; };
+  // 알림은 화면 아래 토스트로 잠깐 띄운다(스크롤해 있어도 보이게).
+  const note = el('div', '', 'tw-toast');
+  note.setAttribute('role', 'status'); note.setAttribute('aria-live', 'polite'); note.hidden = true;
+  document.body?.append(note);
+  let toastTimer = 0;
+  const say = text => {
+    clearTimeout(toastTimer);
+    note.textContent = text; note.hidden = !text;
+    if (text) toastTimer = setTimeout(() => { note.hidden = true; }, Math.max(2500, chars(text) * 70));
+  };
 
   function composer(viewer) {
     const form = el('form', undefined, 'tw-compose');
@@ -152,8 +159,10 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     const head = el('div', undefined, 'tw-quote-head');
     head.append(el('b', q.author_name || q.author_handle), el('span', (q.author_handle ? '@' + q.author_handle : '') + (q.posted ? ' · ' + q.posted : ''), 'tw-sub'));
     card.append(head);
-    const text = el('div', q.text, 'tw-quote-text');
-    const long = chars(q.text || '') > 220 || (q.text || '').split('\n').length > 6;
+    // 본문 끝에 붙는 t.co 줄임 주소(사진·링크 자리)는 카드에서 뺀다. 원문은 「X에서 원문 보기」로.
+    const quoted = (q.text || '').replace(/(\s*https?:\/\/t\.co\/[A-Za-z0-9]+)+\s*$/, '').trim();
+    const text = el('div', quoted, 'tw-quote-text');
+    const long = chars(quoted) > 220 || quoted.split('\n').length > 6;
     if (long && !unfolded.has(post.id)) {
       text.classList.add('folded');
       const more = el('button', '더 보기', 'tw-more'); more.type = 'button';
@@ -343,7 +352,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       : mine ? '얌 새 글 ' + mine + '개에 아직 반응하지 않았어요. 하트와 글 내용에 닿는 한 줄을 남겨 주세요.' : '지금은 반응할 얌 글이 없어요.', 'tw-lead');
     const face = viewer + (photos?.[viewer] || '');
     if (draftFor !== face) { draft = composer(viewer); draftFor = face; }
-    root.replaceChildren(lead, draft, note, viewTabs(), list, more);
+    root.replaceChildren(lead, draft, viewTabs(), list, more);
   }
 
   async function refresh(append = false) {
