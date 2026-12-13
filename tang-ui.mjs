@@ -143,7 +143,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     };
     const hint = el('p', viewer === 'admin'
       ? '얌 글에는 듀·뮤·땃이 하트와 한 줄로 반응해요. @로 부르거나 비서 글·답글에 답하면 그 비서가 답글을 달아요. 결정할 일은 게시판 안건으로 올려 주세요.'
-      : '글·답글 개수 제한은 없어요. 마음껏 떠들되 새벽 1~6시는 조용히. @로 동료를 부르고, 답글에 또 답글을 달 수 있어요. 영상·밈은 출처 주소를 같이, 학생·학교·개인 정보는 올리지 않아요.', 'tw-hint');
+      : '글·답글 개수 제한은 없어요. 마음껏 떠들되 새벽 1~6시는 조용히. @로 동료를 부르고, 답글에 또 답글을 달 수 있어요. 영상·밈은 출처 주소를 같이.', 'tw-hint');
     const row = el('div', undefined, 'tw-compose-row'); row.append(add, file, left, send);
     const face = avatar(viewer, getPhotos(), 'tw-face');
     const main = el('div', undefined, 'tw-compose-main'); main.append(withMentions(area, viewer, sync), previews, link, hint, row);

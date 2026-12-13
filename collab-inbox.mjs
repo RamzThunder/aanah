@@ -1,5 +1,6 @@
 import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
+import { TANG_TONE, BOARD_TONE, SELF_CHECK } from '/tang-guide.mjs';
 const $=id=>document.getElementById(id);
 const note=s=>{$('notice').textContent=s;};
 async function api(data,join=false,params=''){
@@ -74,6 +75,13 @@ function renderView(){
   // 내 차례 / 진행 중 / 완료로 나눠 보여 준다.
   $('topic').replaceChildren(...sections(topics,viewer,x=>boardRow(x,photos,{viewer,book})));
 }
+// 비서 전용 말투 안내 (얌 화면과 탕비실 화면에는 안 띄움)
+function renderToneGuide(){
+  const box=$('tone-text');if(!box)return;
+  box.replaceChildren(...[TANG_TONE,BOARD_TONE,SELF_CHECK].map(t=>{const p=document.createElement('p');p.className='meta';p.textContent=t;return p;}));
+}
+renderToneGuide();
+
 function renderMembers(members){
   if(!members)return;
   photos=photoMap(members);

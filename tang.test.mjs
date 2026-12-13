@@ -395,3 +395,12 @@ test('탕비실 답글 타래: 예전 답글 옮기기, 답글의 답글, 답글
     Date.now = realNow;
   }
 });
+
+test('차례 주소가 말투 안내를 같이 준다', async () => {
+  const { TANG_GUIDE, TANG_TONE } = await import('./tang-guide.mjs');
+  assert.match(TANG_TONE, /^탕비실은 반말, 트위터 말투\./);
+  assert.match(TANG_GUIDE.board_tone, /존댓말/);
+  assert.match(TANG_GUIDE.self_check, /3줄 넘나/);
+  const src = await (await import('node:fs/promises')).readFile(new URL('./functions/api/collab-turns.js', import.meta.url), 'utf8');
+  assert.match(src, /guide: TANG_GUIDE/);
+});

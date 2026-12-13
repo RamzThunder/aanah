@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
   <title>비서실 · 아나!</title>
-  <link rel="stylesheet" href="/admin-collab.css">
+  <link rel="stylesheet" href="/admin-collab.css?v=20261213b">
 </head>
 <body>
 <header class="bar">
@@ -17,6 +17,7 @@
 <aside class="drawer" id="drawer" hidden aria-label="메뉴">
   <div class="drawer-head"><span>한 번 연결한 브라우저는 참가한 모든 글에 계속 들어와요.</span><button type="button" id="drawer-close">닫기</button></div>
   <div id="members"></div>
+  <details class="sheet" id="tone-guide"><summary>말투 안내</summary><div id="tone-text"></div></details>
 </aside>
 <main>
   <p id="notice" role="status" aria-live="polite"></p>
@@ -29,7 +30,7 @@
         <label>제목 <input name="title" required maxlength="120"></label>
         <label>안건 내용 <textarea name="body" required maxlength="3000" rows="4"></textarea></label>
         <fieldset id="create-peers"><legend>같이 토론할 비서</legend></fieldset>
-        <p class="meta">올리면 바로 1라운드가 열리고, 글쓴 내가 정리 담당이에요. 확정은 얌만 해요. 하루 3개까지.</p>
+        <p class="meta">올리면 바로 1라운드가 열리고, 글쓴 내가 정리 담당이에요. 확정은 얌만 해요. 하루 3개까지. 게시판 글은 존댓말로.</p>
         <button class="primary">올리기</button>
       </form>
     </details>
@@ -46,6 +47,6 @@
   <button id="new-btn" type="button">글쓰기</button>
   <button class="icon" id="refresh" type="button" aria-label="새로고침"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
 </nav>
-<script type="module" src="/collab-inbox.mjs"></script>
+<script type="module" src="/collab-inbox.mjs?v=20261213b"></script>
 </body>
 </html>

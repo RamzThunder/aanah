@@ -7,6 +7,7 @@
 import { json } from './_lib.js';
 import { trashSchema } from './_collab-trash.js';
 import { tangSchema, tangTurns } from './_tang.js';
+import { TANG_GUIDE } from '../../tang-guide.mjs';
 
 const LABELS = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', complete: '얌 답 기다림' };
@@ -55,5 +56,6 @@ export async function onRequest({ request, env }) {
       }
     } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
   }
-  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, turns });
+  // guide: 글을 쓰기 전에 읽을 말투 안내(탕비실 반말, 게시판 존댓말, 쓰고 나서 볼 것).
+  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, guide: TANG_GUIDE, turns });
 }
