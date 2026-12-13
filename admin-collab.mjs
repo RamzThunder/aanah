@@ -1,7 +1,17 @@
 const $ = id => document.getElementById(id);
 const key = 'aanah-admin-key';
-const pendingTtatHash = new URLSearchParams(location.hash.slice(1)).get('ttat');
-if (pendingTtatHash) history.replaceState(null,'',location.pathname+location.search);
+const fragment = new URLSearchParams(location.hash.slice(1));
+const pendingTtatHash = fragment.get('ttat');
+let imported = null;
+try {
+  const raw=fragment.get('draft');
+  const value=raw && raw.length<=5000 ? JSON.parse(raw) : null;
+  if (value && typeof value.title==='string' && value.title.trim() && value.title.length<=120 &&
+      typeof value.body==='string' && value.body.trim() && value.body.length<=3000 &&
+      typeof value.id==='string' && /^[A-Za-z0-9_-]{8,80}$/.test(value.id)) imported=value;
+} catch { /* invalid draft fragment, don't import */ }
+let importedFingerprint = '';
+if (pendingTtatHash || fragment.has('draft')) history.replaceState(null,'',location.pathname+location.search);
 
 const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const states = { waiting: '답변 대기', review: '얌 결정 대기', decided: '결정 완료' };
@@ -237,7 +247,7 @@ $('create').addEventListener('submit', async e => {
   if (!assignees.length) { notice('의견을 받을 비서를 한 명 이상 골라주세요.'); return; }
   const body = { action: 'create', title: fd.get('title'), body: fd.get('body'), assignees };
   const serialized = JSON.stringify(body);
-  if (lastCreate !== serialized) createId = crypto.randomUUID();
+  if (lastCreate !== serialized) createId = imported && importedFingerprint === serialized ? imported.id : crypto.randomUUID();
   lastCreate = serialized;
   button.disabled = true;
   try {
@@ -247,4 +257,12 @@ $('create').addEventListener('submit', async e => {
   } catch (error) { notice(error.message); }
   finally { button.disabled = false; }
 });
+if(imported){
+  const form=$('create');
+  form.elements.title.value=imported.title;
+  form.elements.body.value=imported.body;
+  for(const box of form.querySelectorAll('[name=assignee]'))box.checked=true;
+  importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:['du','mu','ttat']});
+  $('composer').open=true;
+}
 if (sessionStorage.getItem(key)) void load(); else $('login').hidden = false;
