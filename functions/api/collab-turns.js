@@ -2,9 +2,11 @@
 // 로그인·스크립트 없이 읽을 수 있게 만든 읽기 전용 JSON이다. 브라우저가 없는 정기 확인(예: 듀의 매시 확인)도 이 주소만 보면
 // 자기 차례인지 알 수 있다. 안건 제목이나 글 내용은 넣지 않고 번호·라운드·단계·기다리는 사람만 알려 준다.
 // 실제로 글을 쓰려면 고정 연결된 브라우저로 /collab-inbox 에 들어가야 한다.
+// 탕비실(kind: 'tang')은 얌이 새 글을 올렸는데 아직 하트·답글을 안 단 비서만 차례로 넣는다(새벽 1~6시는 비운다).
 // 휴지통에 있는 글은 빠진다. 끄려면 Cloudflare 환경 변수 COLLAB_PUBLIC_TURNS=0 을 넣는다.
 import { json } from './_lib.js';
 import { trashSchema } from './_collab-trash.js';
+import { tangSchema, tangTurns } from './_tang.js';
 
 const LABELS = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', complete: '얌 답 기다림' };
@@ -34,11 +36,19 @@ export async function onRequest({ request, env }) {
         waiting = phase === 'complete' ? ['admin'] : phase === 'synthesis' ? [row.lead] : assignees.filter(a => !done.includes(a));
         if (only && !waiting.includes(only)) continue;
         turns.push({
-          id: row.id, round: row.round_no || null, phase, waiting, updated_at: row.updated_at || null,
+          kind: 'board', id: row.id, round: row.round_no || null, phase, waiting, updated_at: row.updated_at || null,
           text: (row.round_no ? row.round_no + '라운드 ' : '') + PHASES[phase] + ' · ' + waiting.map(w => LABELS[w]).join(', ') + ' 차례',
         });
       }
     } catch { /* 표가 아직 없으면 빈 목록 */ }
+    try {
+      await env.DB.batch(tangSchema.map(sql => env.DB.prepare(sql)));
+      for (const t of await tangTurns(env.DB)) {
+        if (only && !t.waiting.includes(only)) continue;
+        turns.push({ kind: 'tang', id: t.id, round: null, phase: 'react', waiting: t.waiting, updated_at: t.created_at,
+          text: '탕비실 얌 새 글 · ' + t.waiting.map(w => LABELS[w]).join(', ') + ' 반응 차례' });
+      }
+    } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
   }
-  return json({ inbox: new URL('/collab-inbox', request.url).href, turns });
+  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, turns });
 }

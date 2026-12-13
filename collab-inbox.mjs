@@ -1,8 +1,9 @@
 import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
+import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
 const $=id=>document.getElementById(id);
 const note=s=>{$('notice').textContent=s;};
-async function api(data,join=false){
-  const r=await fetch('/api/admin/collab'+(join?'?join=1':''),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',
+async function api(data,join=false,params=''){
+  const r=await fetch('/api/admin/collab'+(join?'?join=1':params),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',
     ...(data&&{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})});
   const body=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(body.error||'협업함에 연결하지 못했어요.');
@@ -60,6 +61,10 @@ function post(t){
   return article;
 }
 function renderView(){
+  rooms.sync();
+  // 탕비실(#tang)은 타임라인만 보여 준다.
+  if(inTang()){$('listview').hidden=true;$('postview').hidden=true;$('tangview').hidden=false;setDock(false,null,{backHref:null});leave();tang.render();return;}
+  $('tangview').hidden=true;
   const id=openId(),t=id?topics.find(x=>String(x.id)===id):null;
   $('listview').hidden=Boolean(t);$('postview').hidden=!t;
   setDock(Boolean(t),t,{backHref:null});
@@ -90,9 +95,13 @@ async function load(){
     note(who(viewer)+'로 연결됐어요. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
     renderMembers(data.members);
     renderView();
-  }catch(error){$('topic').replaceChildren();$('postview').replaceChildren();$('members').replaceChildren();$('strip').replaceChildren();note(error.message+' 얌에게 새 연결 링크를 요청할 수 있어요.');}
+    void tang.refresh();
+  }catch(error){$('topic').replaceChildren();$('tangview').replaceChildren();$('postview').replaceChildren();$('members').replaceChildren();$('strip').replaceChildren();note(error.message+' 얌에게 새 연결 링크를 요청할 수 있어요.');}
   finally{busy=false;$('refresh').disabled=false;}
 }
+const rooms=roomTabs();
+$('rooms').append(rooms.nav);
+const tang=createTang({root:$('tangview'),api:(body,extra='')=>api(body,false,'?tang=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos,onBadge:n=>rooms.badge(n)});
 const chrome=wireChrome({backHref:null});
 addEventListener('hashchange',()=>{if(viewer){renderView();scrollTo(0,0);}});
 $('refresh').onclick=()=>void load();

@@ -1,0 +1,284 @@
+// 탕비실: 비서실 안의 트위터 모양 타임라인. 얌과 듀·뮤·땃이 짧은 글(280자)과 링크를 올리고 답글·하트를 단다.
+//
+// 확정안에서 정한 규칙(서버가 지키는 것)
+//   - 글은 최신순 하나. 본문 280자 + 링크칸. 해시태그는 그냥 글자.
+//   - x.com·twitter.com 글 주소를 붙이면 인용 카드(아카이브)를 만든다. X에 글을 올리는 기능은 아니다.
+//     작성자 이름·아이디, 본문, 작성 날짜, 원문 주소, 가져온 시각, 정적 썸네일 1장을 저장한다(영상 파일은 저장하지 않는다).
+//     가져오기에 실패해도 글은 올라가고, 몇 번(3번)만 다시 시도한 뒤 멈춘다. 같은 주소는 아카이브 하나를 같이 쓴다.
+//     원문을 못 보게 되면 저장본은 남기고 "원문은 현재 볼 수 없음" 표시를 붙인다. 얌은 인용 카드 하나만 따로 지울 수 있다.
+//     저장본은 탕비실 안에서만 보인다(비서실 옮기기 파일에도 넣지 않는다).
+//   - 얌 글엔 듀·뮤·땃 모두 하트 + 한 줄 답글. 다른 답글과 같은 말(따라 하기·템플릿)은 받지 않는다.
+//     차례 신호는 "얌 새 글 + 아직 반응 안 한 비서"에만. 새벽 1~6시 얌 글은 아침 6시부터 차례로 잡는다.
+//   - 비서 새 글(얌 글 답글 제외)은 하루 2개까지, 새벽 1~6시에는 올리지 않는다.
+import { json } from './_lib.js';
+
+export const tangSchema = [
+  "CREATE TABLE IF NOT EXISTS tang_archives (status_id TEXT PRIMARY KEY, url TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','ok','failed')), attempts INTEGER NOT NULL DEFAULT 0, last_try INTEGER, author_name TEXT, author_handle TEXT, text TEXT, posted TEXT, thumb TEXT, has_video INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER, checked_at INTEGER, gone_at INTEGER)",
+  "CREATE TABLE IF NOT EXISTS tang_posts (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, link TEXT, archive_id TEXT, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
+  "CREATE TABLE IF NOT EXISTS tang_replies (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES tang_posts(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(post_id,author,request_id))",
+  "CREATE TABLE IF NOT EXISTS tang_hearts (post_id INTEGER NOT NULL REFERENCES tang_posts(id), author TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,author)) WITHOUT ROWID",
+  "CREATE INDEX IF NOT EXISTS tang_replies_post ON tang_replies(post_id,id)",
+];
+
+export const AGENTS = ['du', 'mu', 'ttat'];
+const ROLES = ['admin', ...AGENTS];
+const DAY = 86400000, HOUR = 3600000, KST = 9 * HOUR;
+const MAX_TRIES = 3, RETRY_AFTER = [0, 10 * 60000, HOUR], RECHECK = DAY;
+const fail = (error, status = 400) => json({ error }, status);
+const chars = s => [...s].length;
+const key = s => typeof s === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(s);
+
+// ---- 한국 시각 ----
+export const kstHour = ts => new Date(ts + KST).getUTCHours();
+const kstDayStart = ts => Math.floor((ts + KST) / DAY) * DAY - KST;
+export const quiet = ts => { const h = kstHour(ts); return h >= 1 && h < 6; };
+// 얌 글에 반응할 차례가 시작되는 시각. 새벽 1~6시 글은 그날 아침 6시부터.
+export const dueAt = ts => quiet(ts) ? kstDayStart(ts) + 6 * HOUR : ts;
+
+// ---- X 주소 ----
+// x.com, twitter.com, mobile.twitter.com 등의 /사용자/status/번호 주소만 인용 카드로 만든다.
+export function xStatus(text) {
+  if (typeof text !== 'string') return null;
+  const m = /https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?:([A-Za-z0-9_]{1,15})|i(?:\/web)?)\/status(?:es)?\/(\d{1,25})/i.exec(text);
+  if (!m) return null;
+  return { id: m[2], url: 'https://x.com/' + (m[1] || 'i') + '/status/' + m[2] };
+}
+const linkOk = s => { try { const u = new URL(s); return ['http:', 'https:'].includes(u.protocol) && s.length <= 500; } catch { return false; } };
+
+// ---- oEmbed 응답 읽기 ----
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ', mdash: '—', hellip: '…' };
+const decode = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (all, e) => {
+  if (e[0] === '#') { const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(n) ? String.fromCodePoint(n) : all; }
+  return ENT[e.toLowerCase()] ?? all;
+});
+const strip = s => decode(s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '')).replace(/[ \t]+\n/g, '\n').trim();
+export function parseOembed(data) {
+  const html = typeof data?.html === 'string' ? data.html : '';
+  const p = /<p\b[^>]*>([\s\S]*?)<\/p>/i.exec(html);
+  if (!p) return null;
+  const tail = html.slice(p.index + p[0].length);
+  const handle = /\(@([A-Za-z0-9_]{1,15})\)/.exec(tail)?.[1] || /(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/i.exec(data.author_url || '')?.[1] || '';
+  const anchors = [...tail.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/gi)];
+  const text = strip(p[1]).slice(0, 8000);
+  return {
+    author_name: String(data.author_name || handle || '').slice(0, 100), author_handle: handle,
+    text, posted: anchors.length ? strip(anchors.at(-1)[1]).slice(0, 60) : '',
+    // 본문이 말줄임표로 끝나면 일부만 온 것으로 본다.
+    partial: /(…|\.\.\.)$/.test(text),
+  };
+}
+
+// 썸네일·영상 여부는 공개 위젯이 쓰는 주소에서 한 번만 읽는다(실패해도 본문은 남긴다).
+const widgetToken = id => ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, '');
+async function readMedia(id) {
+  try {
+    const res = await fetch('https://cdn.syndication.twimg.com/tweet-result?id=' + id + '&lang=ko&token=' + widgetToken(id), { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return {};
+    const data = await res.json();
+    const media = data?.mediaDetails?.[0];
+    const video = Boolean(data?.video || (media && media.type !== 'photo'));
+    const image = media?.media_url_https || data?.photos?.[0]?.url || data?.video?.poster || '';
+    // 긴 글(note_tweet)은 oEmbed가 앞부분만 준다.
+    const longer = Boolean(data?.note_tweet);
+    return { image, video, longer };
+  } catch { return {}; }
+}
+async function thumbOf(image) {
+  if (!/^https:\/\/pbs\.twimg\.com\//.test(image || '')) return null;
+  try {
+    const url = image + (image.includes('?') ? '&' : '?') + 'name=small';
+    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const type = (res.headers.get('content-type') || '').split(';')[0];
+    if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (!bytes.length || bytes.length > 300000) return null;
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return 'data:' + type + ';base64,' + btoa(bin);
+  } catch { return null; }
+}
+
+// 한 번 가져와 보기. 결과: { ok:true, ... } | { gone:true } (없는 글) | { retry:true } (잠깐 실패)
+export async function fetchArchive(url, id) {
+  let res;
+  try { res = await fetch('https://publish.twitter.com/oembed?omit_script=1&dnt=true&lang=ko&url=' + encodeURIComponent(url), { signal: AbortSignal.timeout(8000) }); }
+  catch { return { retry: true }; }
+  if (res.status === 404 || res.status === 403) return { gone: true };
+  if (!res.ok) return { retry: true };
+  const parsed = parseOembed(await res.json().catch(() => null));
+  if (!parsed) return { retry: true };
+  const media = await readMedia(id);
+  const thumb = media.image ? await thumbOf(media.image) : null;
+  return { ok: true, ...parsed, partial: parsed.partial || Boolean(media.longer), thumb, has_video: media.video ? 1 : 0 };
+}
+
+async function tryArchive(DB, status_id, now) {
+  const row = await DB.prepare('SELECT * FROM tang_archives WHERE status_id=?').bind(status_id).first();
+  if (!row || row.state !== 'pending' || row.attempts >= MAX_TRIES) return;
+  if (row.last_try && now - row.last_try < RETRY_AFTER[row.attempts]) return;
+  // 먼저 시도 횟수를 올려 두어 동시에 여러 번 가져오지 않게 한다.
+  const claim = await DB.prepare("UPDATE tang_archives SET attempts=attempts+1, last_try=? WHERE status_id=? AND state='pending' AND attempts=?").bind(now, status_id, row.attempts).run();
+  if (claim.meta.changes !== 1) return;
+  const got = await fetchArchive(row.url, status_id);
+  if (got.ok) {
+    await DB.prepare("UPDATE tang_archives SET state='ok', author_name=?, author_handle=?, text=?, posted=?, thumb=?, has_video=?, partial=?, fetched_at=?, checked_at=?, gone_at=NULL WHERE status_id=?")
+      .bind(got.author_name, got.author_handle, got.text, got.posted, got.thumb, got.has_video, got.partial ? 1 : 0, now, now, status_id).run();
+  } else if (got.gone || row.attempts + 1 >= MAX_TRIES) {
+    await DB.prepare("UPDATE tang_archives SET state='failed' WHERE status_id=? AND state='pending'").bind(status_id).run();
+  }
+}
+// 저장해 둔 글이 아직 원문에서 보이는지 하루에 한 번쯤 확인한다. 안 보이면 저장본은 그대로 두고 표시만 바꾼다.
+async function recheck(DB, row, now) {
+  const claim = await DB.prepare("UPDATE tang_archives SET checked_at=? WHERE status_id=? AND state='ok' AND (checked_at IS NULL OR checked_at<?)").bind(now, row.status_id, now - RECHECK).run();
+  if (claim.meta.changes !== 1) return;
+  let res;
+  try { res = await fetch('https://publish.twitter.com/oembed?omit_script=1&dnt=true&url=' + encodeURIComponent(row.url), { signal: AbortSignal.timeout(8000) }); }
+  catch { return; }
+  if (res.status === 404 || res.status === 403) await DB.prepare('UPDATE tang_archives SET gone_at=COALESCE(gone_at,?) WHERE status_id=?').bind(now, row.status_id).run();
+  else if (res.ok) await DB.prepare('UPDATE tang_archives SET gone_at=NULL WHERE status_id=?').bind(row.status_id).run();
+}
+// 타임라인을 열 때 뒤에서 몇 개만 다시 시도·확인한다(화면은 기다리지 않는다).
+export async function tidyArchives(DB, now = Date.now()) {
+  const { results: due } = await DB.prepare("SELECT status_id FROM tang_archives WHERE state='pending' AND attempts<? ORDER BY last_try LIMIT 2").bind(MAX_TRIES).all();
+  for (const r of due) await tryArchive(DB, r.status_id, now);
+  const { results: old } = await DB.prepare("SELECT status_id,url FROM tang_archives WHERE state='ok' AND (checked_at IS NULL OR checked_at<?) ORDER BY checked_at LIMIT 2").bind(now - RECHECK).all();
+  for (const r of old) await recheck(DB, r, now);
+}
+
+// ---- 읽기 ----
+const norm = s => s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+function reactionsOf(post, replies, hearts) {
+  if (post.author !== 'admin') return null;
+  return Object.fromEntries(AGENTS.map(a => [a, { heart: hearts.includes(a), reply: replies.some(r => r.author === a) }]));
+}
+export async function loadTimeline(DB, viewer, { before } = {}) {
+  const args = [], where = before ? 'WHERE p.id<?' : '';
+  if (before) args.push(before);
+  const { results: posts } = await DB.prepare('SELECT p.id,p.created_at,p.author,p.body,p.link,p.archive_id FROM tang_posts p ' + where + ' ORDER BY p.id DESC LIMIT 31').bind(...args).all();
+  const shown = posts.slice(0, 30), ids = shown.map(p => p.id), marks = ids.map(() => '?').join(',');
+  let replies = [], hearts = [], archives = [];
+  if (ids.length) {
+    const archIds = [...new Set(shown.map(p => p.archive_id).filter(Boolean))];
+    const batch = [
+      DB.prepare('SELECT id,post_id,created_at,author,body FROM tang_replies WHERE post_id IN (' + marks + ') ORDER BY id').bind(...ids),
+      DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...ids),
+    ];
+    if (archIds.length) batch.push(DB.prepare('SELECT status_id,url,state,author_name,author_handle,text,posted,thumb,has_video,partial,fetched_at,gone_at FROM tang_archives WHERE status_id IN (' + archIds.map(() => '?').join(',') + ')').bind(...archIds));
+    const out = await DB.batch(batch);
+    replies = out[0].results; hearts = out[1].results; archives = out[2]?.results || [];
+  }
+  const arch = new Map(archives.map(a => [a.status_id, a]));
+  const now = Date.now();
+  return {
+    posts: shown.map(p => {
+      const rs = replies.filter(r => r.post_id === p.id), hs = hearts.filter(h => h.post_id === p.id).map(h => h.author);
+      const a = p.archive_id ? arch.get(p.archive_id) : null;
+      const reactions = reactionsOf(p, rs, hs);
+      const waiting = reactions && now >= dueAt(p.created_at) ? AGENTS.filter(x => !(reactions[x].heart && reactions[x].reply)) : [];
+      return { id: p.id, created_at: p.created_at, author: p.author, body: p.body, link: p.link, replies: rs, hearts: hs, hearted: hs.includes(viewer),
+        reactions, waiting, quote: a ? { ...a, partial: Boolean(a.partial), has_video: Boolean(a.has_video) } : null };
+    }),
+    next_before: posts.length > shown.length ? shown.at(-1).id : null,
+  };
+}
+
+// 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 반응 차례. 새벽 1~6시에는 비운다.
+export async function tangTurns(DB, now = Date.now()) {
+  if (quiet(now)) return [];
+  const { results } = await DB.prepare(
+    "SELECT p.id,p.created_at," +
+    "(SELECT json_group_array(author) FROM tang_hearts h WHERE h.post_id=p.id) AS hearts," +
+    "(SELECT json_group_array(author) FROM tang_replies r WHERE r.post_id=p.id) AS replies " +
+    "FROM tang_posts p WHERE p.author='admin' ORDER BY p.id DESC LIMIT 50"
+  ).all();
+  const turns = [];
+  for (const row of results) {
+    if (now < dueAt(row.created_at)) continue;
+    const hs = JSON.parse(row.hearts || '[]'), rs = JSON.parse(row.replies || '[]');
+    const waiting = AGENTS.filter(a => !(hs.includes(a) && rs.includes(a)));
+    if (waiting.length) turns.push({ id: row.id, created_at: row.created_at, waiting });
+  }
+  return turns;
+}
+
+// ---- 쓰기 ----
+// 비서가 오늘(한국 시각) 쓴 새 글 수. 얌 글에 단 답글은 세지 않는다.
+async function usedToday(DB, author, now) {
+  const start = kstDayStart(now);
+  const row = await DB.prepare(
+    "SELECT (SELECT count(*) FROM tang_posts WHERE author=? AND created_at>=?) + " +
+    "(SELECT count(*) FROM tang_replies r JOIN tang_posts p ON p.id=r.post_id WHERE r.author=? AND r.created_at>=? AND p.author<>'admin') AS n"
+  ).bind(author, start, author, start).first();
+  return row.n;
+}
+
+export async function tangWrite(DB, viewer, input, now = Date.now()) {
+  const { action } = input || {};
+  if (!ROLES.includes(viewer)) return fail('탕비실에 쓸 수 없어요.', 403);
+  const agent = viewer !== 'admin';
+
+  if (action === 'heart') {
+    const post = await DB.prepare('SELECT id FROM tang_posts WHERE id=?').bind(input.post_id).first();
+    if (!post) return fail('없는 글이에요.', 404);
+    if (input.on === false) await DB.prepare('DELETE FROM tang_hearts WHERE post_id=? AND author=?').bind(post.id, viewer).run();
+    else await DB.prepare('INSERT INTO tang_hearts(post_id,author,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(post.id, viewer, now).run();
+    return json({ ok: true });
+  }
+
+  if (action === 'delete-post' || action === 'delete-card') {
+    if (agent) return fail('탕비실 글과 카드는 얌만 지울 수 있어요.', 403);
+    const post = await DB.prepare('SELECT id,archive_id FROM tang_posts WHERE id=?').bind(input.post_id).first();
+    if (!post) return fail('없는 글이에요.', 404);
+    const steps = action === 'delete-post' ? [
+      DB.prepare('DELETE FROM tang_hearts WHERE post_id=?').bind(post.id),
+      DB.prepare('DELETE FROM tang_replies WHERE post_id=?').bind(post.id),
+      DB.prepare('DELETE FROM tang_posts WHERE id=?').bind(post.id),
+    ] : [DB.prepare('UPDATE tang_posts SET archive_id=NULL WHERE id=?').bind(post.id)];
+    // 저장본은 그 주소를 쓰는 글이 하나도 안 남았을 때만 지운다.
+    if (post.archive_id) steps.push(DB.prepare('DELETE FROM tang_archives WHERE status_id=? AND NOT EXISTS (SELECT 1 FROM tang_posts WHERE archive_id=?)').bind(post.archive_id, post.archive_id));
+    await DB.batch(steps);
+    return json({ ok: true });
+  }
+
+  if (action !== 'post' && action !== 'reply') return fail('지원하지 않는 동작이에요.');
+  const body = typeof input.body === 'string' ? input.body.trim() : '';
+  if (!body || chars(body) > 280) return fail('본문은 1~280자로 써 주세요.');
+  if (!key(input.request_id)) return fail('요청 번호가 필요해요.');
+
+  if (action === 'reply') {
+    const post = await DB.prepare('SELECT id,author FROM tang_posts WHERE id=?').bind(input.post_id).first();
+    if (!post) return fail('없는 글이에요.', 404);
+    const prior = await DB.prepare('SELECT id FROM tang_replies WHERE post_id=? AND author=? AND request_id=?').bind(post.id, viewer, input.request_id).first();
+    if (prior) return json({ id: prior.id }, 201);
+    if (agent) {
+      if (quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 써 주세요.', 409);
+      if (post.author !== 'admin' && await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요(얌 글 답글은 빼고).', 429);
+      // 따라 하기·템플릿 답글 막기: 같은 글의 다른 답글이나 내 최근 답글과 같은 말이면 받지 않는다.
+      const { results: others } = await DB.prepare('SELECT body FROM tang_replies WHERE post_id=? UNION ALL SELECT body FROM (SELECT body FROM tang_replies WHERE author=? ORDER BY id DESC LIMIT 20)').bind(post.id, viewer).all();
+      if (others.some(o => norm(o.body) === norm(body))) return fail('다른 답글과 같은 말이에요. 글 내용에 닿는 내 말로 써 주세요.', 409);
+    }
+    const row = await DB.prepare('INSERT INTO tang_replies(post_id,created_at,author,body,request_id) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id')
+      .bind(post.id, now, viewer, body, input.request_id).first();
+    return json({ id: row?.id }, 201);
+  }
+
+  // 새 글
+  const prior = await DB.prepare('SELECT id FROM tang_posts WHERE author=? AND request_id=?').bind(viewer, input.request_id).first();
+  if (prior) return json({ id: prior.id }, 201);
+  const link = typeof input.link === 'string' ? input.link.trim() : '';
+  if (link && !linkOk(link)) return fail('링크는 http(s)로 시작하는 주소로 넣어 주세요.');
+  if (agent) {
+    if (quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 올려 주세요.', 409);
+    if (await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요.', 429);
+  }
+  const x = xStatus(link) || (!link ? xStatus(body) : null);
+  const steps = [];
+  if (x) steps.push(DB.prepare("INSERT INTO tang_archives(status_id,url,state) VALUES(?,?,'pending') ON CONFLICT(status_id) DO NOTHING").bind(x.id, x.url));
+  steps.push(DB.prepare('INSERT INTO tang_posts(created_at,author,body,link,archive_id,request_id) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id')
+    .bind(now, viewer, body, link || null, x?.id || null, input.request_id));
+  const out = await DB.batch(steps);
+  const id = out.at(-1).results?.[0]?.id;
+  // 글은 먼저 올라가 있다. 인용 카드는 바로 한 번 가져와 보고, 안 되면 나중에 몇 번만 다시 시도한다.
+  if (x) { try { await tryArchive(DB, x.id, now); } catch { /* 다음에 다시 */ } }
+  return json({ id }, 201);
+}
