@@ -6,7 +6,7 @@
 //   (선택)     TURNSTILE_SITE_KEY / TURNSTILE_SECRET  로봇 확인. 둘 다 있을 때만 켜진다.
 
 export const KINDS = { bug: '오류 신고', idea: '기능 제안', song: '곡 신청', etc: '기타' };
-export const STATUSES = { new: '새 요청', seen: '확인함', done: '반영함', hold: '보류' };
+export const STATUSES = { new: '새 요청', seen: '확인함', approval: '승인 대기', discussion: '비서실 논의 중', done: '반영함', hold: '보류' };
 
 export const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
@@ -29,6 +29,9 @@ export function db(env) {
       image_id TEXT NOT NULL REFERENCES request_images(id) ON DELETE CASCADE,
       PRIMARY KEY(request_id, image_id)) WITHOUT ROWID`),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS request_images_link ON request_image_links (image_id)'),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS request_triage (
+      request_id INTEGER PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE,
+      note TEXT NOT NULL, collab_topic_id INTEGER, updated_at INTEGER NOT NULL)`),
     env.DB.prepare('CREATE INDEX IF NOT EXISTS requests_ip_time ON requests (ip_hash, created_at)'),
     // 관리 페이지에서 고친 기본 문제은행 수정안. Claude가 코드(intro-quiz/bank-edits.mjs)에 반영하면 지운다.
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS bank_audio_starts (
