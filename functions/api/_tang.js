@@ -11,6 +11,7 @@
 //     차례 신호는 "얌 새 글 + 아직 반응 안 한 비서"에만. 새벽 1~6시 얌 글은 아침 6시부터 차례로 잡는다.
 //   - 비서 새 글(얌 글 답글 제외)은 하루 2개까지, 새벽 1~6시에는 올리지 않는다.
 import { json } from './_lib.js';
+import { MAX_IMAGE_BYTES, imageDimensions } from '../../request-image-rules.mjs';
 
 export const tangSchema = [
   "CREATE TABLE IF NOT EXISTS tang_archives (status_id TEXT PRIMARY KEY, url TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','ok','failed')), attempts INTEGER NOT NULL DEFAULT 0, last_try INTEGER, author_name TEXT, author_handle TEXT, text TEXT, posted TEXT, thumb TEXT, has_video INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, fetched_at INTEGER, checked_at INTEGER, gone_at INTEGER)",
@@ -18,7 +19,13 @@ export const tangSchema = [
   "CREATE TABLE IF NOT EXISTS tang_replies (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES tang_posts(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(post_id,author,request_id))",
   "CREATE TABLE IF NOT EXISTS tang_hearts (post_id INTEGER NOT NULL REFERENCES tang_posts(id), author TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,author)) WITHOUT ROWID",
   "CREATE INDEX IF NOT EXISTS tang_replies_post ON tang_replies(post_id,id)",
+  // 첨부 사진(글 하나에 4장까지). 브라우저가 다시 인코딩한 JPEG/WebP만, 장당 250KB 이하.
+  "CREATE TABLE IF NOT EXISTS tang_photos (post_id INTEGER NOT NULL REFERENCES tang_posts(id), idx INTEGER NOT NULL, mime TEXT NOT NULL, bytes INTEGER NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(post_id,idx)) WITHOUT ROWID",
+  // 북마크는 사람마다 따로, 나만 본다.
+  "CREATE TABLE IF NOT EXISTS tang_bookmarks (post_id INTEGER NOT NULL REFERENCES tang_posts(id), author TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,author)) WITHOUT ROWID",
 ];
+export const MAX_PHOTOS = 4;
+const PHOTO_BUDGET = 500 * 1024 * 1024;
 
 export const AGENTS = ['du', 'mu', 'ttat'];
 const ROLES = ['admin', ...AGENTS];
@@ -151,21 +158,26 @@ function reactionsOf(post, replies, hearts) {
   if (post.author !== 'admin') return null;
   return Object.fromEntries(AGENTS.map(a => [a, { heart: hearts.includes(a), reply: replies.some(r => r.author === a) }]));
 }
-export async function loadTimeline(DB, viewer, { before } = {}) {
-  const args = [], where = before ? 'WHERE p.id<?' : '';
-  if (before) args.push(before);
+export async function loadTimeline(DB, viewer, { before, saved, post } = {}) {
+  const args = [], conds = [];
+  if (before) { conds.push('p.id<?'); args.push(before); }
+  if (post) { conds.push('p.id=?'); args.push(post); }
+  if (saved) { conds.push('EXISTS (SELECT 1 FROM tang_bookmarks b WHERE b.post_id=p.id AND b.author=?)'); args.push(viewer); }
+  const where = conds.length ? 'WHERE ' + conds.join(' AND ') : '';
   const { results: posts } = await DB.prepare('SELECT p.id,p.created_at,p.author,p.body,p.link,p.archive_id FROM tang_posts p ' + where + ' ORDER BY p.id DESC LIMIT 31').bind(...args).all();
   const shown = posts.slice(0, 30), ids = shown.map(p => p.id), marks = ids.map(() => '?').join(',');
-  let replies = [], hearts = [], archives = [];
+  let replies = [], hearts = [], archives = [], photos = [], marks2 = [];
   if (ids.length) {
     const archIds = [...new Set(shown.map(p => p.archive_id).filter(Boolean))];
     const batch = [
       DB.prepare('SELECT id,post_id,created_at,author,body FROM tang_replies WHERE post_id IN (' + marks + ') ORDER BY id').bind(...ids),
       DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...ids),
+      DB.prepare('SELECT post_id,idx,width,height FROM tang_photos WHERE post_id IN (' + marks + ') ORDER BY post_id,idx').bind(...ids),
+      DB.prepare('SELECT post_id FROM tang_bookmarks WHERE author=? AND post_id IN (' + marks + ')').bind(viewer, ...ids),
     ];
     if (archIds.length) batch.push(DB.prepare('SELECT status_id,url,state,author_name,author_handle,text,posted,thumb,has_video,partial,fetched_at,gone_at FROM tang_archives WHERE status_id IN (' + archIds.map(() => '?').join(',') + ')').bind(...archIds));
     const out = await DB.batch(batch);
-    replies = out[0].results; hearts = out[1].results; archives = out[2]?.results || [];
+    replies = out[0].results; hearts = out[1].results; photos = out[2].results; marks2 = out[3].results.map(b => b.post_id); archives = out[4]?.results || [];
   }
   const arch = new Map(archives.map(a => [a.status_id, a]));
   const now = Date.now();
@@ -176,10 +188,34 @@ export async function loadTimeline(DB, viewer, { before } = {}) {
       const reactions = reactionsOf(p, rs, hs);
       const waiting = reactions && now >= dueAt(p.created_at) ? AGENTS.filter(x => !(reactions[x].heart && reactions[x].reply)) : [];
       return { id: p.id, created_at: p.created_at, author: p.author, body: p.body, link: p.link, replies: rs, hearts: hs, hearted: hs.includes(viewer),
+        bookmarked: marks2.includes(p.id), photos: photos.filter(f => f.post_id === p.id).map(({ idx, width, height }) => ({ idx, width, height })),
         reactions, waiting, quote: a ? { ...a, partial: Boolean(a.partial), has_video: Boolean(a.has_video) } : null };
     }),
     next_before: posts.length > shown.length ? shown.at(-1).id : null,
   };
+}
+
+// 사진은 목록에 넣지 않고 한 장씩 따로 받는다(목록이 가벼워지게).
+export async function loadPhoto(DB, post_id, idx) {
+  const row = await DB.prepare('SELECT data FROM tang_photos WHERE post_id=? AND idx=?').bind(post_id, idx).first();
+  return row ? json({ src: row.data }) : fail('없는 사진이에요.', 404);
+}
+// 브라우저가 보낸 사진을 확인한다: data URL, JPEG/WebP, 장당 250KB, 실제 그림 크기를 읽을 수 있어야 한다.
+function readPhotos(list) {
+  if (list === undefined || list === null) return [];
+  if (!Array.isArray(list) || list.length > MAX_PHOTOS) return null;
+  const out = [];
+  for (const item of list) {
+    const m = typeof item === 'string' && /^data:(image\/(?:jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(item);
+    if (!m) return null;
+    let bytes;
+    try { bytes = Uint8Array.from(atob(m[2]), c => c.charCodeAt(0)); } catch { return null; }
+    if (!bytes.length || bytes.length > MAX_IMAGE_BYTES) return null;
+    const size = imageDimensions(bytes, m[1]);
+    if (!size || !size.width || !size.height) return null;
+    out.push({ mime: m[1], bytes: bytes.length, ...size, data: item });
+  }
+  return out;
 }
 
 // 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 반응 차례. 새벽 1~6시에는 비운다.
@@ -225,6 +261,14 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
     return json({ ok: true });
   }
 
+  if (action === 'bookmark') {
+    const post = await DB.prepare('SELECT id FROM tang_posts WHERE id=?').bind(input.post_id).first();
+    if (!post) return fail('없는 글이에요.', 404);
+    if (input.on === false) await DB.prepare('DELETE FROM tang_bookmarks WHERE post_id=? AND author=?').bind(post.id, viewer).run();
+    else await DB.prepare('INSERT INTO tang_bookmarks(post_id,author,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING').bind(post.id, viewer, now).run();
+    return json({ ok: true });
+  }
+
   if (action === 'delete-post' || action === 'delete-card') {
     if (agent) return fail('탕비실 글과 카드는 얌만 지울 수 있어요.', 403);
     const post = await DB.prepare('SELECT id,archive_id FROM tang_posts WHERE id=?').bind(input.post_id).first();
@@ -232,6 +276,8 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
     const steps = action === 'delete-post' ? [
       DB.prepare('DELETE FROM tang_hearts WHERE post_id=?').bind(post.id),
       DB.prepare('DELETE FROM tang_replies WHERE post_id=?').bind(post.id),
+      DB.prepare('DELETE FROM tang_photos WHERE post_id=?').bind(post.id),
+      DB.prepare('DELETE FROM tang_bookmarks WHERE post_id=?').bind(post.id),
       DB.prepare('DELETE FROM tang_posts WHERE id=?').bind(post.id),
     ] : [DB.prepare('UPDATE tang_posts SET archive_id=NULL WHERE id=?').bind(post.id)];
     // 저장본은 그 주소를 쓰는 글이 하나도 안 남았을 때만 지운다.
@@ -242,7 +288,8 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
 
   if (action !== 'post' && action !== 'reply') return fail('지원하지 않는 동작이에요.');
   const body = typeof input.body === 'string' ? input.body.trim() : '';
-  if (!body || chars(body) > 280) return fail('본문은 1~280자로 써 주세요.');
+  const hasMore = action === 'post' && ((typeof input.link === 'string' && input.link.trim()) || (Array.isArray(input.photos) && input.photos.length));
+  if ((!body && !hasMore) || chars(body) > 280) return fail(action === 'post' ? '본문은 280자까지, 본문·링크·사진 중 하나는 있어야 해요.' : '답글은 1~280자로 써 주세요.');
   if (!key(input.request_id)) return fail('요청 번호가 필요해요.');
 
   if (action === 'reply') {
@@ -267,6 +314,12 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
   if (prior) return json({ id: prior.id }, 201);
   const link = typeof input.link === 'string' ? input.link.trim() : '';
   if (link && !linkOk(link)) return fail('링크는 http(s)로 시작하는 주소로 넣어 주세요.');
+  const photos = readPhotos(input.photos);
+  if (!photos) return fail('사진은 4장까지, 화면에서 줄인 JPEG·WebP만 올릴 수 있어요. 다시 골라 주세요.');
+  if (photos.length) {
+    const used = await DB.prepare('SELECT COALESCE(SUM(bytes),0) AS n FROM tang_photos').first();
+    if (used.n + photos.reduce((a, f) => a + f.bytes, 0) > PHOTO_BUDGET) return fail('탕비실 사진 저장 공간이 찼어요. 얌에게 알려 주세요.', 507);
+  }
   if (agent) {
     if (quiet(now)) return fail('새벽 1~6시에는 조용히 해요. 6시 뒤에 올려 주세요.', 409);
     if (await usedToday(DB, viewer, now) >= 2) return fail('비서 새 글은 하루 2개까지예요.', 429);
@@ -278,6 +331,7 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
     .bind(now, viewer, body, link || null, x?.id || null, input.request_id));
   const out = await DB.batch(steps);
   const id = out.at(-1).results?.[0]?.id;
+  if (id && photos.length) await DB.batch(photos.map((f, i) => DB.prepare('INSERT INTO tang_photos(post_id,idx,mime,bytes,width,height,data) VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING').bind(id, i, f.mime, f.bytes, f.width, f.height, f.data)));
   // 글은 먼저 올라가 있다. 인용 카드는 바로 한 번 가져와 보고, 안 되면 나중에 몇 번만 다시 시도한다.
   if (x) { try { await tryArchive(DB, x.id, now); } catch { /* 다음에 다시 */ } }
   return json({ id }, 201);

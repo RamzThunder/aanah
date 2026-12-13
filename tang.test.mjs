@@ -184,7 +184,42 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
     now = Date.UTC(2026, 11, 16, 21, 5); // 06:05 KST
     assert.equal((await turns('du')).length, 1);
     assert.equal((await post('fixture-du', '새 하루 첫 글'))[0], 201);
+
+    // 사진 첨부·북마크·글 하나 보기
+    now = Date.UTC(2026, 11, 17, 3, 0);
+    const jpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff,0xd8,0xff,0xc0,0,11,8,0,2,0,3,1,1,0x11,0,0xff,0xd9]).toString('base64');
+    assert.equal((await post('fixture-admin', ''))[0], 400);
+    assert.equal((await hit('fixture-admin', { action: 'post', body: '', photos: ['data:image/png;base64,iVBORw0KGgo='] }))[0], 400);
+    assert.equal((await hit('fixture-admin', { action: 'post', body: '', photos: Array(5).fill(jpeg) }))[0], 400);
+    assert.equal((await hit('fixture-admin', { action: 'post', body: '', photos: ['data:image/jpeg;base64,' + Buffer.from('<svg onload=x>').toString('base64')] }))[0], 400);
+    const [ps, pic] = await hit('fixture-admin', { action: 'post', body: '', photos: [jpeg, jpeg] });
+    assert.equal(ps, 201);
+    let [withPic] = await timeline();
+    assert.equal(withPic.id, pic.id);
+    assert.deepEqual(withPic.photos, [{ idx: 0, width: 3, height: 2 }, { idx: 1, width: 3, height: 2 }]);
+    assert.equal(JSON.stringify(withPic).includes('base64'), false);
+    const [gs, got] = await hit('fixture-du', null, '&photo=' + pic.id + '&n=1');
+    assert.equal(gs, 200); assert.equal(got.src, jpeg);
+    assert.equal((await hit('fixture-du', null, '&photo=' + pic.id + '&n=2'))[0], 404);
+    // 링크만 있는 글도 된다.
+    assert.equal((await post('fixture-admin', '', 'https://example.com/a'))[0], 201);
+    // 북마크는 사람마다 따로
+    assert.equal((await hit('fixture-mu', { action: 'bookmark', post_id: pic.id }))[0], 200);
+    assert.equal((await timeline('fixture-mu')).find(p => p.id === pic.id).bookmarked, true);
+    assert.equal((await timeline('fixture-du')).find(p => p.id === pic.id).bookmarked, false);
+    const saved = (await hit('fixture-mu', null, '&saved=1'))[1].posts;
+    assert.deepEqual(saved.map(p => p.id), [pic.id]);
+    assert.deepEqual((await hit('fixture-du', null, '&saved=1'))[1].posts, []);
+    assert.deepEqual((await hit('fixture-du', null, '&post=' + pic.id))[1].posts.map(p => p.id), [pic.id]);
+    await hit('fixture-mu', { action: 'bookmark', post_id: pic.id, on: false });
+    assert.deepEqual((await hit('fixture-mu', null, '&saved=1'))[1].posts, []);
+    // 글을 지우면 사진·북마크도 같이 지운다.
+    await hit('fixture-ttat', { action: 'bookmark', post_id: pic.id });
+    await hit('fixture-admin', { action: 'delete-post', post_id: pic.id });
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_photos').get().n, 0);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_bookmarks').get().n, 0);
   } finally {
     globalThis.fetch = realFetch; Date.now = realNow;
   }
 });
+
