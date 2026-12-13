@@ -52,11 +52,62 @@ function formFor(topic, action, title, buttonText) {
   });
   return form;
 }
+const phaseNames = { draft: '초안 작성', review: '교차 검토', synthesis: '권고안 정리', complete: '권고안 준비됨' };
+
+function startForm(topic) {
+  const form = el('form'), field = el('label','정리 담당'), select = el('select'), btn = el('button','토론 시작','primary');
+  for (const who of topic.assignees) {
+    const option = el('option',label(who)); option.value = who; select.append(option);
+  }
+  if (topic.assignees.includes('ttat')) select.value = 'ttat';
+  field.append(select); form.append(field,btn);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try { await api({action:'start-round',id:topic.id,lead:select.value}); await load(); }
+    catch (error) { notice(error.message); }
+    finally { btn.disabled = false; }
+  };
+  return form;
+}
+
+function renderRound(topic) {
+  const round = topic.round, section = el('section',undefined,'round');
+  section.setAttribute('aria-label','토론 진행');
+  section.append(el('h3','토론 · '+phaseNames[round.phase]),
+    el('p','정리 담당: ' + label(round.lead) + (round.waiting.length ? ' · 현재 차례: '+round.waiting.map(label).join(', ') : ''),'meta'));
+  for (const phase of ['draft','review']) {
+    const entries = round.entries.filter(e=>e.phase===phase);
+    if (!entries.length) continue;
+    const group = el('div');
+    group.append(el('h4',phaseNames[phase]));
+    for (const e of entries) {
+      const row = el('div',undefined,'reply');
+      row.append(el('p',label(e.author)+(e.peer ? ' → '+label(e.peer) : ''),'meta'),el('p',e.body,'body'));
+      group.append(row);
+    }
+    section.append(group);
+  }
+  if (round.final_text) {
+    const result = el('div',undefined,'reply decision');
+    result.append(el('h4','정리된 권고안'));
+    for (const [key,name] of Object.entries({recommendation:'권고안',reasons:'고른 이유',tests:'확인할 테스트',open_question:'얌이 결정할 점'})) {
+      const value = round.final_text[key];
+      if (value) result.append(el('p',name,'meta'),el('p',value,'body'));
+    }
+    section.append(result);
+  }
+  return section;
+}
+
+
 function card(topic, open) {
   const article = el('article', undefined, 'panel');
   article.id = 'topic-' + topic.id;
+  const status = topic.round && !topic.decision ? phaseNames[topic.round.phase] : states[topic.status];
   const wait = topic.status === 'waiting' ? ' · ' + topic.waiting.map(label).join(', ') + ' 답변 대기 중' : '';
-  article.append(el('h2', topic.title), el('p', states[topic.status] + ' · ' + label(topic.author) + ' · ' + when(topic.created_at) + wait, 'meta'));
+  article.append(el('h2', topic.title), el('p', status + ' · ' + label(topic.author) + ' · ' + when(topic.created_at) + wait, 'meta'));
   const thread = el('details', undefined, 'thread');
   thread.open = open;
   thread.append(el('summary', '안건·답변 ' + topic.replies.length + '개'), el('p', topic.body, 'body'),
@@ -66,12 +117,16 @@ function card(topic, open) {
     block.append(el('p', label(reply.author) + ' · ' + when(reply.created_at), 'meta'), el('p', reply.body, 'body'));
     thread.append(block);
   }
+  if (topic.round) thread.append(renderRound(topic));
   if (topic.decision) {
     const block = el('div', undefined, 'reply decision');
     block.append(el('p', '얌의 결정 · ' + when(topic.decided_at), 'meta'), el('p', topic.decision, 'body'));
     thread.append(block);
-  } else {
-    thread.append(formFor(topic, 'reply', '답변', '답변 남기기'), formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
+  } else if (topic.round?.phase === 'complete') {
+    thread.append(formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
+  } else if (!topic.round) {
+    if (topic.assignees.length >= 2) thread.append(startForm(topic));
+    thread.append(formFor(topic, 'reply', '일반 답변', '답변 남기기'), formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
   }
   article.append(thread);
   return article;

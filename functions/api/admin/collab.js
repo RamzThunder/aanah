@@ -1,4 +1,5 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
+import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
@@ -6,6 +7,7 @@ const schema = [
   "CREATE TABLE IF NOT EXISTS collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
   "CREATE TABLE IF NOT EXISTS collab_replies (id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL REFERENCES collab_topics(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(topic_id,author,request_id))",
   "CREATE INDEX IF NOT EXISTS collab_replies_topic ON collab_replies(topic_id,id)",
+  ...roundSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -71,11 +73,10 @@ export async function onRequest({ request, env }) {
       const mine = query.get('mine') === '1';
       const bindings = [];
       let where = '';
-      if (mine && viewer !== 'admin') {
-        where = "WHERE t.decision IS NULL AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?) AND NOT EXISTS (SELECT 1 FROM collab_replies r WHERE r.topic_id=t.id AND r.author=?)";
-        bindings.push(viewer, viewer);
-      } else if (mine) {
-        where = "WHERE t.decision IS NULL AND NOT EXISTS (SELECT 1 FROM json_each(t.assignees) a WHERE NOT EXISTS (SELECT 1 FROM collab_replies r WHERE r.topic_id=t.id AND r.author=a.value))";
+      if (mine) {
+        const match = mineFilter(viewer);
+        where = 'WHERE ' + match.sql;
+        bindings.push(...match.args);
       }
       const rawBefore = query.get('before');
       if (rawBefore !== null) {
@@ -84,7 +85,7 @@ export async function onRequest({ request, env }) {
         where += (where ? ' AND ' : 'WHERE ') + 't.id < ?';
         bindings.push(before);
       }
-      const { results } = await DB.prepare('SELECT t.* FROM collab_topics t ' + where + ' ORDER BY t.id DESC LIMIT 26').bind(...bindings).all();
+      const { results } = await DB.prepare('SELECT t.* FROM collab_topics t LEFT JOIN collab_rounds d ON d.topic_id=t.id ' + where + ' ORDER BY t.id DESC LIMIT 26').bind(...bindings).all();
       const shown = results.slice(0, 25);
       const { results: replies } = shown.length ? await DB.prepare(
         'SELECT id,topic_id,created_at,author,body FROM collab_replies WHERE topic_id IN (' + shown.map(() => '?').join(',') + ') ORDER BY id'
@@ -94,10 +95,14 @@ export async function onRequest({ request, env }) {
         if (!byTopic.has(reply.topic_id)) byTopic.set(reply.topic_id, []);
         byTopic.get(reply.topic_id).push(reply);
       }
+      const rounds = await loadRounds(DB,shown,viewer);
       const topics = shown.map(({ request_id, ...t }) => {
         const thread = byTopic.get(t.id) || [], assignees = JSON.parse(t.assignees);
         const waiting = assignees.filter(a => !thread.some(reply => reply.author === a));
-        return { ...t, project: 'lit-war', assignees, waiting, replies: thread, status: t.decision ? 'decided' : waiting.length ? 'waiting' : 'review' };
+        const d = rounds.get(t.id);
+        const round = d ? { ...d, final_text: d.final_text ? JSON.parse(d.final_text) : null } : null;
+        return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : waiting, replies: thread, round,
+          status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round || waiting.length ? 'waiting' : 'review' };
       });
       return ok({ viewer, topics, next_before: results.length > shown.length ? shown.at(-1).id : null });
     }
@@ -118,6 +123,7 @@ export async function onRequest({ request, env }) {
       return ok({ id: topic.id }, 201);
     }
     if (!validId(id)) return fail('잘못된 안건 번호예요.');
+    if (['start-round','round-entry','synthesize'].includes(action)) return await roundWrite(DB,viewer,input,at);
     if (action === 'reply') {
       const body = text(input.body, 3000);
       if (!body || !idKey(request_id)) return fail('답변 내용을 확인해주세요.');
@@ -137,8 +143,8 @@ export async function onRequest({ request, env }) {
       if (viewer !== 'admin') return fail('결정은 관리자만 저장할 수 있어요.', 403);
       const decision = text(input.decision, 1600);
       if (!decision) return fail('결정 내용을 입력해주세요.');
-      const result = await DB.prepare('UPDATE collab_topics SET decision=?, decided_at=? WHERE id=? AND decision IS NULL').bind(decision, at, id).run();
-      return result.meta.changes === 1 ? ok({ id }) : fail('이미 결정했거나 없는 안건이에요.', 409);
+      const result = await DB.prepare("UPDATE collab_topics SET decision=?, decided_at=? WHERE id=? AND decision IS NULL AND NOT EXISTS (SELECT 1 FROM collab_rounds d WHERE d.topic_id=collab_topics.id AND d.phase<>'complete')").bind(decision, at, id).run();
+      return result.meta.changes === 1 ? ok({ id }) : fail('아직 토론 중이거나, 이미 결정했거나, 없는 안건이에요.', 409);
     }
     return fail('지원하지 않는 동작이에요.');
   } catch {

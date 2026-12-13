@@ -11,7 +11,7 @@ export function sqliteBinding(sqlite) {
       bind: (...args) => wrap(sql, args),
       all: async () => ({ results: stmt().all(...values) }),
       first: async () => stmt().get(...values) ?? null,
-      run: async () => ({ meta: stmt().run(...values) }),
+      run: async () => { const task = stmt(); return task.columns().length ? { results: task.all(...values) } : { meta: task.run(...values) }; },
     };
   }
   return { prepare: wrap, batch: async stmts => {
@@ -80,5 +80,53 @@ test('lit-war pilot: access, assignment, threaded replies, admin decision', asyn
   assert.equal(closed.status, 'decided');
   assert.equal(closed.replies.length, 2);
   assert.deepEqual(await inbox('fixture-admin','?before=' + id), []);
+  sql.close();
+});
+
+test('an existing topic proceeds through private drafts, cross-review and one synthesis', async () => {
+  const sql = new DatabaseSync(':memory:');
+  const env = {DB:sqliteBinding(sql),ADMIN_PASSWORD:'admin',COLLAB_ENABLED:'1'};
+  for (const actor of ['mu','du','ttat']) env['COLLAB_'+actor.toUpperCase()+'_SHA256']=await sha256(actor);
+  async function call(actor, input, q='') {
+    const r=await onRequest({env,request:new Request('https://example.test/api/admin/collab'+q,{
+      method:input?'POST':'GET', headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:input?JSON.stringify(input):undefined,
+    })});
+    return { status:r.status, data:await r.json() };
+  }
+  const topics=async (actor,q='')=>(await call(actor,null,q)).data.topics;
+  const create=await call('admin',{action:'create',title:'첫 공격권',body:'근거를 검토해 주세요.',assignees:['du','mu','ttat'],request_id:'round-test-create'});
+  assert.equal(create.status,201);
+  const id=create.data.id;
+  const legacy=await call('mu',{action:'reply',id,body:'기존 메모',request_id:'legacy-test-01'});
+  assert.equal(legacy.status,201);
+  assert.equal((await call('mu',{action:'start-round',id,lead:'ttat'})).status,403);
+  assert.equal((await call('admin',{action:'start-round',id,lead:'ttat'})).data.phase,'draft');
+  assert.equal((await call('admin',{action:'decide',id,decision:'너무 이른 결정'})).status,409);
+  const draft=(actor)=>({action:'round-entry',id,phase:'draft',body:'추천 초안: '+actor,request_id:'draft-test-'+actor});
+  const review=(actor,peer)=>({action:'round-entry',id,phase:'review',peer,body:'다른 초안을 검토하고 제안 수정: '+actor,request_id:'review-test-'+actor});
+  assert.equal((await call('mu',draft('mu'))).data.phase,'draft');
+  assert.equal((await topics('du'))[0].round.entries.length,0);
+  assert.equal((await topics('du'))[0].replies[0].body,'기존 메모');
+  assert.deepEqual((await topics('du'))[0].round.waiting,['du','ttat']);
+  assert.equal((await topics('admin'))[0].round.entries.length,1);
+  assert.deepEqual(await topics('mu','?mine=1'),[]);
+  assert.equal((await call('mu',review('mu','mu'))).status,400);
+  assert.equal((await call('du',draft('du'))).data.phase,'draft');
+  assert.equal((await call('ttat',draft('ttat'))).data.phase,'review');
+  assert.equal((await call('ttat',draft('ttat'))).data.phase,'review');
+  assert.equal((await topics('du','?mine=1'))[0].round.entries.length,3);
+  assert.equal((await call('mu',review('mu','du'))).data.phase,'review');
+  assert.equal((await call('du',review('du','ttat'))).data.phase,'review');
+  assert.equal((await call('ttat',review('ttat','mu'))).data.phase,'synthesis');
+  assert.deepEqual(await topics('du','?mine=1'),[]);
+  assert.deepEqual((await topics('ttat','?mine=1'))[0].round.waiting,['ttat']);
+  const synth={action:'synthesize',id,recommendation:'첫 공격권만 미션 5개',reasons:'실제 참여 기회를 늘리기 위해',tests:'15~20분 실제 사용률 비교',open_question:'함정은 다음 안건',request_id:'synth-test-01'};
+  assert.equal((await call('du',synth)).status,403);
+  assert.equal((await call('ttat',synth)).data.phase,'complete');
+  assert.equal((await call('ttat',synth)).data.phase,'complete');
+  assert.equal((await call('ttat',{...synth,request_id:'synth-test-02'})).status,409);
+  assert.equal((await topics('admin','?mine=1'))[0].round.final_text.recommendation,synth.recommendation);
+  assert.equal((await call('admin',{action:'decide',id,decision:'참여 기회부터 검증'})).status,200);
+  assert.deepEqual(await topics('admin','?mine=1'),[]);
   sql.close();
 });
