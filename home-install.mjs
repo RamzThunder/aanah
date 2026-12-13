@@ -16,19 +16,23 @@ export function installHelpMode(nav, standalone) {
 export function setupHomeInstall(win, doc) {
   const button = doc.querySelector('[data-home-install]');
   const hint = doc.querySelector('[data-install-hint]');
-  if (!button || !hint) return;
+  const safariGuide = doc.querySelector('[data-safari-install-guide]');
+  if (!button || !hint || !safariGuide) return;
   const help = [...hint.querySelectorAll('[data-install-help]')];
   const display = win.matchMedia('(display-mode: standalone)');
   const mode = () => installHelpMode(win.navigator, display.matches || win.navigator.standalone === true);
   let prompt = null;
   let busy = false;
   function showHelp(show) {
-    hint.hidden = !show;
+    const safari = mode() === 'ios';
+    hint.hidden = !show || safari;
+    safariGuide.hidden = !show || !safari;
     button.setAttribute('aria-expanded', String(show));
   }
   function render() {
     const current = mode();
     button.hidden = current === 'hidden';
+    button.setAttribute('aria-controls', current === 'ios' ? 'safariInstallGuide' : 'homeInstallHint');
     help.forEach(item => { item.hidden = item.dataset.installHelp !== current; });
     if (button.hidden) showHelp(false);
   }
@@ -41,7 +45,7 @@ export function setupHomeInstall(win, doc) {
     if (busy || mode() === 'hidden') return;
     if (!['android','samsung'].includes(mode())) {
       // Safari's browser toolbar can add this page; the Web Share sheet cannot.
-      showHelp(hint.hidden);
+      showHelp((mode() === 'ios' ? safariGuide : hint).hidden);
       return;
     }
     const current = prompt;
@@ -64,10 +68,12 @@ export function setupHomeInstall(win, doc) {
       busy = false;
     }
   });
-  hint.querySelector('[data-install-dismiss]').addEventListener('click', () => {
-    showHelp(false);
-    button.focus();
-  });
+  for (const panel of [hint, safariGuide]) {
+    panel.querySelector('[data-install-dismiss]').addEventListener('click', () => {
+      showHelp(false);
+      button.focus();
+    });
+  }
   win.addEventListener('appinstalled', () => { prompt = null; showHelp(false); render(); });
   display.addEventListener?.('change', render);
   render();

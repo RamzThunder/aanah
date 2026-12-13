@@ -27,7 +27,11 @@
     .home-install-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:8px 10px;white-space:nowrap;border:1px solid #d0e2f6;border-radius:11px;background:#f0f7ff;color:#214d89;font:inherit;cursor:pointer}
     .home-install-button[hidden],.home-install-hint[hidden]{display:none}.home-install-button svg{width:19px;height:19px;flex:none}.home-install-button:focus-visible,.home-install-hint button:focus-visible{outline:2px solid #2761aa;outline-offset:2px}
     .home-install-hint{padding-top:8px;padding-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;line-height:1.5;color:var(--ink)}
-    .install-card:not([hidden]){display:grid;gap:6px}.install-card small{color:#53667d}.install-steps{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.install-step{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid #cee0f5;background:#f0f7ff;border-radius:8px;color:#214d89}.install-step svg{width:17px;height:17px;flex:none}
+    .safari-install-guide{position:fixed;z-index:100;inset-inline:12px;bottom:calc(env(safe-area-inset-bottom, 0px) + 15px);max-width:440px;margin-inline:auto;box-sizing:border-box;padding:12px 44px 12px 13px;border:1px solid #cee0f5;border-radius:13px;background:#f0f7ff;box-shadow:0 5px 22px #223b6022;color:#173967;font-size:14px;line-height:1.55}
+    .safari-install-guide[hidden]{display:none}.safari-install-guide p{margin:0}.safari-install-guide small{display:block;color:#53667d;margin-top:4px}.safari-install-guide button{position:absolute;inset-inline-end:0;top:0;width:44px;height:44px;border:0;border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:20px;cursor:pointer}
+    .safari-menu-symbol{display:inline-flex;vertical-align:middle;align-items:center;gap:2px;white-space:nowrap;color:#142743}.safari-menu-symbol svg{width:19px;height:19px}
+    .safari-guide-arrow{position:absolute;top:100%;left:calc(26.5% - 5.64px);transform:translateX(-50%);width:23px;height:22px;color:#215aa0;pointer-events:none}
+    @media(min-width:500px),(orientation:landscape){.safari-guide-arrow{display:none}}
     .home-install-hint p{margin:0}.home-install-hint button{min-width:42px;min-height:38px;border:0;background:transparent;color:var(--navy);font:inherit;cursor:pointer}
     @media(max-width:420px){.nav{gap:8px}.links{gap:6px}.home-install-button{width:42px;padding:0}.home-install-button span{display:none}.links .fb{white-space:nowrap}}
     @media(max-width:360px){.nav .brand small{display:none}.nav .links a.fb{padding:9px 8px}}
@@ -74,15 +78,6 @@
   </div>
   <div id="homeInstallHint" class="shell home-install-hint" data-install-hint hidden>
     <div aria-live="polite">
-      <div class="install-card" data-install-help="ios" hidden>
-        <strong>Safari 주소창 옆에서 시작하세요</strong>
-        <div class="install-steps">
-          <b class="install-step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2"/></svg>공유</b>
-          <span aria-hidden="true">→</span>
-          <b class="install-step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M12 8v8m-4-4h8"/></svg>홈 화면에 추가</b>
-        </div>
-        <small>공유 아이콘이 안 보이면 Safari 주소창 옆 <b>···</b>을 먼저 누르세요. 앱 안에서 열었다면 Safari에서 다시 열어 주세요.</small>
-      </div>
       <p data-install-help="other-ios" hidden>이 페이지를 Safari로 연 뒤, 주소창의 <b>공유 → 홈 화면에 추가</b>를 선택해 주세요.</p>
       <p data-install-help="android" hidden>Chrome <b>⋮ → 설치 및 바로가기 만들기</b>에서 추가해 주세요.</p>
       <p data-install-help="samsung" hidden>삼성 인터넷 메뉴에서 <b>페이지 추가</b> 또는 <b>홈 화면에 추가</b>를 찾아 주세요.</p>
@@ -90,6 +85,14 @@
     </div>
     <button type="button" data-install-dismiss>닫기</button>
   </div></header>
+  <aside id="safariInstallGuide" class="safari-install-guide" data-safari-install-guide aria-label="Safari 홈 화면 추가 안내" hidden>
+    <div aria-live="polite">
+      <p>여기서 <b class="safari-menu-symbol">[<svg viewBox="0 0 24 24" role="img" aria-label="Safari 페이지 메뉴"><path d="M4 8h10M4 13h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg>]</b> 버튼을 누르고<br><b>공유 → 홈 화면에 추가</b>를 눌러주세요.</p>
+      <small>주소창이 위에 있거나 공유 아이콘이 바로 보이면 Safari의 공유 버튼을 눌러주세요.</small>
+    </div>
+    <button type="button" data-install-dismiss aria-label="안내 닫기">×</button>
+    <svg class="safari-guide-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v18m-5-5 5 5 5-5"/></svg>
+  </aside>
 
   <main id="top">
     <section class="hero"><div class="shell hero-inner">

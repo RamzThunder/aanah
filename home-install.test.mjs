@@ -18,24 +18,28 @@ function makeView(userAgent, share) {
   const button = { addEventListener:(_, fn)=>{handlers.click=fn;}, setAttribute(){}, focus(){} };
   const close = {addEventListener:(_,fn)=>{handlers.close=fn;}};
   const hint = {hidden:true,querySelector:()=>close,querySelectorAll:()=>[]};
+  const safariGuide = {hidden:true,querySelector:()=>close};
   const win = {navigator:{userAgent,share}, location:{href:'https://example.test/?open=x'}, matchMedia:()=>({matches:false}),
     addEventListener:(name,fn)=>{handlers[name]=fn;}};
-  setupHomeInstall(win,{querySelector:(q)=>q==='[data-home-install]'?button:hint});
-  return {handlers,button,hint};
+  setupHomeInstall(win,{querySelector:(q)=>q==='[data-home-install]'?button:q==='[data-safari-install-guide]'?safariGuide:hint});
+  return {handlers,button,hint,safariGuide};
 }
-test('iPhone tap directly shows and toggles the toolbar icon guide without invoking sharing', async () => {
-  const {handlers,button,hint}=makeView('iPhone Safari', async()=>assert.fail('must not open link sharing'));
+test('iPhone shows a bottom Safari guide, never opening link sharing', async () => {
+  const {handlers,button,hint,safariGuide}=makeView('iPhone Safari', async()=>assert.fail('must not open link sharing'));
   assert.equal(button.hidden,false);
+  assert.equal(safariGuide.hidden,true);
+  await handlers.click();
+  assert.equal(safariGuide.hidden,false);
   assert.equal(hint.hidden,true);
   await handlers.click();
-  assert.equal(hint.hidden,false);
-  await handlers.click();
-  assert.equal(hint.hidden,true);
+  assert.equal(safariGuide.hidden,true);
   await handlers.click();
   handlers.close();
-  assert.equal(hint.hidden,true);
+  assert.equal(safariGuide.hidden,true);
   const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
-  assert.match(html,/data-install-help="ios"[^]*?Safari 주소창 옆[^]*?공유<\/b>[^]*?홈 화면에 추가<\/b>/);
+  assert.match(html,/safari-install-guide\{position:fixed/);
+  assert.match(html,/<\/header>\s*<aside id="safariInstallGuide"/);
+  assert.match(html,/aria-label="Safari 페이지 메뉴"[^]*?공유 → 홈 화면에 추가[^]*?class="safari-guide-arrow"/);
 });
 test('Android tap prefers install when it is available; unsupported browsers show steps', async () => {
   let prompts = 0;
