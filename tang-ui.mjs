@@ -1,7 +1,7 @@
 // 탕비실 화면: 비서실 안의 트위터 모양 타임라인. 얌 화면(admin-collab)과 비서 화면(collab-inbox)이 같이 쓴다.
 // 우리는 모두 비공개 계정(비계)이라는 생각으로 만든다: 이름 옆 자물쇠, 리트윗은 회색으로 막혀 있다.
 // 글 카드: 왼쪽 프사, 이름·자물쇠·@아이디·시간, 본문, 사진, 링크, X 인용 카드, 답글·리트윗(막힘)·하트·북마크·공유 줄.
-// 답글도 같은 카드이고, 답글의 답글의 답글…까지 타래로 이어진다.
+// 답글도 같은 카드·같은 폭이고, 답글의 답글의 답글…까지 프사를 잇는 세로줄로 이어진다.
 // 아이콘은 모두 우리가 그린 단순한 선 그림이고, X 로고·이름은 쓰지 않는다.
 import { el, who, avatar } from '/collab-ui.mjs';
 import { compressImage } from '/request-images.mjs';
@@ -95,8 +95,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   let posts = [], next = null, loading = false, again = false, openReply = null, openMenu = null, draft = null, draftFor = null, view = 'all', single = null;
   // 쓰던 글이 새로고침·하트 때문에 지워지지 않게 글쓰기 칸과 답글 칸은 다시 만들지 않고 그대로 쓴다.
   const replyForms = new Map(), unfolded = new Set(), photoCache = new Map();
-  // 답글 타래를 그릴 때 쓰는 표: 번호 → 답글, 번호 → 무엇에 단 답글인지의 글쓴이. focusId는 #tang=번호로 연 글.
-  const byId = new Map(), parentAuthor = new Map();
+  // focusId는 #tang=번호로 연 글(글 하나 보기에서 크게 보인다).
   let focusId = null, scrolled = null;
   // 알림은 화면 아래 토스트로 잠깐 띄운다(스크롤해 있어도 보이게).
   const note = el('div', '', 'tw-toast');
@@ -270,25 +269,23 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     catch { say('이 주소를 복사해 주세요: ' + href); }
   }
 
-  // 글 카드 하나. 맨 위 글이든 답글이든 같은 모양·같은 버튼 줄(답글·리트윗(막힘)·하트·북마크·공유)을 쓴다.
-  // 맨 위 글 아래에는 답글 타래를 한 줄씩 펼친다. 깊어질수록 조금씩 들여 쓰되, 폰에서 좁아지지 않게 3단까지만 민다.
-  function card(post, viewer, photos, depth = 0) {
-    const article = el('article', undefined, 'tweet' + (depth ? ' tw-reply-card' : '') + (focusId === post.id ? ' tw-focus' : ''));
+  // 글 카드 하나. 맨 위 글이든 답글이든 같은 모양·같은 폭·같은 버튼 줄(답글·리트윗(막힘)·하트·북마크·공유)을 쓴다.
+  // top: 화면에서 타래 맨 위에 선 글(답글 수를 타래 전체로 센다). line: 바로 아래 카드가 이 글에 단 답글이라 프사끼리 세로줄로 잇는다.
+  function card(post, viewer, photos, { top = !post.parent_id, line: joined = false } = {}) {
+    const article = el('article', undefined, 'tweet' + (joined ? ' tw-line-down' : '') + (focusId === post.id ? ' tw-focus' : ''));
     article.dataset.id = String(post.id);
-    if (depth) article.style.setProperty('--depth', String(Math.min(depth - 1, 3)));
-    article.append(avatar(post.author, photos, depth ? 'tw-face sm' : 'tw-face'));
+    article.append(avatar(post.author, photos, 'tw-face'));
     const main = el('div', undefined, 'tw-main');
     const head = line(post.author, post.created_at);
     if (viewer === 'admin') head.append(moreMenu(post));
     main.append(head);
-    // 누구에게 단 답글인지(북마크 모음에서는 누르면 그 타래로 간다).
-    const to = post.parent_author ?? parentAuthor.get(post.id);
-    if (post.parent_id && to) {
-      const ctx = el('a', '↳ ' + who(to) + '에게 단 답글', 'tw-to'); ctx.href = '#tang=' + post.id;
-      main.append(ctx);
-    }
     const text = bodyText(post);
-    if (text) main.append(richBody(text));
+    if (text) {
+      const box = richBody(text);
+      // X처럼 글을 누르면 그 글 하나 보기로 간다(위로는 이어진 답글, 아래로는 그 글에 달린 답글).
+      if (focusId !== post.id) { box.classList.add('tw-open'); box.onclick = () => { location.hash = 'tang=' + post.id; }; }
+      main.append(box);
+    }
     if (post.photos?.length) main.append(photoGrid(post));
     const href = post.link && safeLink(post.link);
     if (href && !(post.quote && post.link.includes(post.quote.status_id))) main.append(outLink(href, shortLink(href), 'tw-link'));
@@ -299,7 +296,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       if (mine) main.append(el('div', mine, 'tw-react tw-mine'));
     }
     const actions = el('div', undefined, 'tw-actions');
-    const count = depth ? post.reply_count : post.reply_total ?? post.reply_count ?? 0;
+    const count = top ? post.reply_total ?? post.reply_count ?? 0 : post.reply_count ?? 0;
     const reply = act(ICON.reply, '답글 ' + count + '개, 답글 쓰기', count);
     reply.onclick = () => {
       // 북마크 모음에서는 타래를 열어 그 자리에서 답한다.
@@ -327,20 +324,30 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     main.append(actions);
     if (openReply === post.id) main.append(replyForm(post));
     article.append(main);
-    if (depth || !post.replies?.length) return article;
-    // 맨 위 글: 아래로 답글 타래를 순서대로(답글 → 그 답글의 답글 …) 펼친다.
-    const wrap = el('div', undefined, 'tw-tree');
-    const thread = el('div', undefined, 'tw-thread');
-    const walk = (list, d) => { for (const r of list) { parentAuthor.set(r.id, (d === 1 ? post : byId.get(r.parent_id) || post).author); byId.set(r.id, r); thread.append(card(r, viewer, photos, d)); walk(r.replies || [], d + 1); } };
-    walk(post.replies, 1);
-    wrap.append(article, thread);
-    return wrap;
+    return article;
+  }
+
+  // 타래를 X처럼 한 폭으로 펼친다: 답글은 들여쓰지 않고 차례로(답글 → 그 답글의 답글 …) 쌓고,
+  // 아래 카드가 바로 위 카드에 단 답글이면 두 프사를 세로줄로 잇는다. 줄이 끊기는 곳은 가로줄로 나눈다.
+  function stack(list, viewer, photos, opts = {}) {
+    const box = el('div', undefined, 'tw-stack');
+    list.forEach((p, i) => box.append(card(p, viewer, photos, { top: i === 0 && opts.top, line: list[i + 1]?.parent_id === p.id })));
+    return box;
+  }
+  const flatten = (list, out = []) => { for (const r of list || []) { out.push(r); flatten(r.replies, out); } return out; };
+  // 글 하나 보기: 위로는 맨 위 글부터 그 글까지 이어진 답글, 그 글, 아래로는 그 글에 달린 답글 전체.
+  function focusStack(rootPost, viewer, photos) {
+    const path = [];
+    const find = (p, trail) => { if (p.id === focusId) { path.push(...trail, p); return true; } return (p.replies || []).some(r => find(r, [...trail, p])); };
+    if (!find(rootPost, [])) return stack([rootPost, ...flatten(rootPost.replies)], viewer, photos, { top: true });
+    const at = path.at(-1);
+    return stack([...path, ...flatten(at.replies)], viewer, photos, { top: true });
   }
 
   function replyForm(post) {
     if (replyForms.has(post.id)) return replyForms.get(post.id);
     const form = el('form', undefined, 'tw-reply-form');
-    const area = el('textarea'); area.rows = 2; area.placeholder = who(post.author) + '에게 답글 (' + (post.parent_id ? '답글의 답글' : '글에 답글') + ')'; area.setAttribute('aria-label', '답글 (280자)');
+    const area = el('textarea'); area.rows = 2; area.placeholder = who(post.author) + '에게 답글'; area.setAttribute('aria-label', '답글 (280자)');
     const send = el('button', '답글', 'primary');
     const { left, sync } = counter(area, send);
     const row = el('div', undefined, 'tw-compose-row'); row.append(left, send);
@@ -422,7 +429,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     if (single !== openPost()) { single = openPost(); posts = []; next = null; void refresh(); }
     const list = el('div', undefined, 'tw-list');
     if (!posts.length) list.append(el('p', loading ? '불러오는 중이에요.' : single ? '그 글을 찾지 못했어요. 지워졌을 수 있어요.' : view === 'saved' ? '북마크한 글이 없어요. 글 아래 북마크 표시를 누르면 여기 모여요(나만 보여요).' : '아직 글이 없어요. 첫 한마디를 남겨 보세요.', 'empty'));
-    for (const p of posts) list.append(card(p, viewer, photos));
+    for (const p of posts) list.append(single ? focusStack(p, viewer, photos) : view === 'saved' ? card(p, viewer, photos) : stack([p, ...flatten(p.replies)], viewer, photos, { top: true }));
     const more = el('button', '이전 글 더 보기', 'more'); more.type = 'button'; more.hidden = !next;
     more.onclick = () => void refresh(true);
     const mine = viewer === 'admin' ? 0 : posts.filter(p => p.waiting?.includes(viewer)).length;

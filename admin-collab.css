@@ -240,14 +240,11 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tw-act.mark.on{color:#1d6fb8}
 .tw-act.mark.on svg{fill:currentColor}
 .tw-act:disabled:not(.off){cursor:wait}
-/* 답글 타래: 맨 위 글 프사 아래로 세로줄을 긋고, 답글 카드는 깊이마다 조금씩(3단까지) 들여 쓴다. */
-.tw-tree{border-bottom:1px solid var(--tw-line)}
-.tw-tree>.tweet{border-bottom:0}
-.tw-thread{margin:0 0 6px 37px;border-left:2px solid var(--tw-line)}
-.tweet.tw-reply-card{border-bottom:0;padding:8px 16px 2px calc(12px + var(--depth,0) * 20px);gap:10px}
-.tw-reply-card .tw-face.sm{width:32px;height:32px}
-.tw-reply-card .tw-head{font-size:.95rem}
-.tw-to{display:block;margin:0 0 2px;color:var(--tw-gray);font-size:.82rem;text-decoration:none}
-.tw-to:hover{text-decoration:underline}
-.tweet.tw-focus{background:rgba(29,155,240,.07);border-radius:12px}
+/* 답글 타래(X 모양): 답글도 글과 같은 폭으로 차례로 쌓는다. 아래 카드가 이 카드에 단 답글이면
+   이 카드의 프사 밑에서 다음 카드 프사 위까지 세로줄로 잇고, 둘 사이 가로줄은 없앤다. */
+.tweet.tw-line-down{position:relative;border-bottom:0}
+.tweet.tw-line-down::before{content:"";position:absolute;left:37px;top:62px;bottom:-8px;width:2px;background:#cfd9de;border-radius:1px}
+.tw-open{cursor:pointer}
+/* 글 하나 보기에서 연 글은 글씨를 조금 크게 */
+.tweet.tw-focus .tw-body{font-size:1.2rem}
 .tw-reply-form{margin:4px 0 10px;border:1px solid var(--tw-line);border-radius:12px;padding:6px 10px}
