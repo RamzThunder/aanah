@@ -38,7 +38,7 @@ test('X 주소 읽기', () => {
   assert.equal(p.partial, false);
 });
 
-test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, 반응 차례, 하루 상한', async () => {
+test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, 반응 차례, 개수 제한 없음', async () => {
   const realFetch = globalThis.fetch, realNow = Date.now;
   let now = Date.UTC(2026, 11, 14, 3, 0); // 한국 시각 12:00
   Date.now = () => now;
@@ -140,7 +140,7 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
     assert.ok(!JSON.stringify(await exported.json()).includes('tang'));
 
     // 5. 얌 새 글이면 차례 신호가 셋에게 뜨고, 하트 + 답글을 다 하면 사라진다.
-    sql.exec('DELETE FROM tang_hearts; DELETE FROM tang_replies; DELETE FROM tang_posts;');
+    sql.exec('DELETE FROM tang_hearts; DELETE FROM tang_links; DELETE FROM tang_posts;');
     now = Date.UTC(2026, 11, 16, 3, 0); // 수요일 12:00 KST
     const [, yam] = await post('fixture-admin', '오늘 점심 뭐 먹지');
     let t = await turns('du');
@@ -166,11 +166,11 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
     assert.equal((await turns('ttat')).length, 1);
     await hit('fixture-ttat', { action: 'heart', post_id: yam.id });
 
-    // 비서 새 글은 하루 2개까지. 얌 글 답글은 세지 않는다.
+    // 비서 글·답글은 하루 개수 제한이 없다.
     const [, d1] = await post('fixture-du', '오늘의 차: 얼그레이');
     assert.equal((await post('fixture-du', '두 번째'))[0], 201);
-    assert.equal((await post('fixture-du', '세 번째'))[0], 429);
-    assert.equal((await hit('fixture-du', { action: 'reply', post_id: d1.id, body: '혼잣말' }))[0], 429);
+    assert.equal((await post('fixture-du', '세 번째'))[0], 201);
+    assert.equal((await hit('fixture-du', { action: 'reply', post_id: d1.id, body: '혼잣말' }))[0], 201);
     assert.equal((await hit('fixture-mu', { action: 'reply', post_id: d1.id, body: '저도 얼그레이 좋아요' }))[0], 201);
     // 비서끼리 글엔 차례 신호가 붙지 않는다.
     assert.deepEqual(await turns(), []);
@@ -224,7 +224,7 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
 });
 
 
-test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 하루 상한에서 빼기, 새벽', async () => {
+test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 새벽', async () => {
   const realNow = Date.now;
   let now = Date.UTC(2026, 11, 14, 3, 0); // 한국 시각 12:00
   Date.now = () => now;
@@ -253,16 +253,11 @@ test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 하루 상한
     let t = await turns('du');
     assert.equal(t.length, 1);
     assert.equal(t[0].phase, 'mention');
-    assert.match(t[0].text, /뮤 글에서 @부름 · 듀 답글 차례/);
+    assert.match(t[0].text, /뮤 글 타래에서 부름 · 듀 답글 차례/);
     assert.equal((await turns('ttat')).length, 0);
 
-    // 듀가 오늘 새 글 2개를 이미 써도, 나를 부른 글에는 답글을 달 수 있다.
-    await hit('fixture-du', { action: 'post', body: '하나' });
-    await hit('fixture-du', { action: 'post', body: '둘' });
     assert.equal((await hit('fixture-du', { action: 'reply', post_id: p1.id, body: '네 제가 볼게요' }))[0], 201);
     assert.equal((await turns('du')).length, 0);
-    // 그 답글은 상한에 안 들어가지만, 새 글은 여전히 막힌다.
-    assert.equal((await hit('fixture-du', { action: 'post', body: '셋' }))[0], 429);
 
     // 답글 속에서 다시 부르면 다시 차례: 얌이 @du(아이디)로 부름
     await hit('fixture-admin', { action: 'reply', post_id: p1.id, body: '@du 하나 더 부탁해' });
@@ -282,7 +277,7 @@ test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 하루 상한
     assert.ok(yamPost);
     assert.deepEqual(yamPost.waiting, ['du', 'mu', 'ttat']);
     assert.deepEqual(yamPost.called, ['mu']);
-    assert.doesNotMatch(yamPost.text, /@부름/);
+    assert.doesNotMatch(yamPost.text, /부름/);
 
     // 새벽에 부르면 6시에 차례
     now = Date.UTC(2026, 11, 14, 17, 0); // 한국 2시
@@ -290,6 +285,112 @@ test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 하루 상한
     assert.deepEqual((await timeline()).find(p => p.id === p4.id).called, []);
     now = Date.UTC(2026, 11, 14, 21, 5); // 한국 6:05
     assert.deepEqual((await timeline()).find(p => p.id === p4.id).called, ['ttat']);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('탕비실 답글 타래: 예전 답글 옮기기, 답글의 답글, 답글 하트·북마크, 얌 답글 차례, 가지째 지우기', async () => {
+  const realNow = Date.now;
+  let now = Date.UTC(2026, 11, 14, 3, 0); // 한국 시각 12:00
+  Date.now = () => now;
+  try {
+    const sql = new DatabaseSync(':memory:');
+    // 예전 모양: 답글은 tang_replies에 따로 있었다.
+    sql.exec("CREATE TABLE tang_posts (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, link TEXT, archive_id TEXT, request_id TEXT NOT NULL, UNIQUE(author,request_id))");
+    sql.exec("CREATE TABLE tang_replies (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL REFERENCES tang_posts(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(post_id,author,request_id))");
+    sql.exec("INSERT INTO tang_posts VALUES (1, " + (now - 3000) + ", 'admin', '옛날 글', NULL, NULL, 'old-post-1')");
+    sql.exec("INSERT INTO tang_replies VALUES (1, 1, " + (now - 2000) + ", 'du', '옛날 답글 하나', 'old-req-1'), (2, 1, " + (now - 1000) + ", 'mu', '옛날 답글 둘', 'old-req-2')");
+    const env = { DB: sqliteBinding(sql), ADMIN_PASSWORD: 'fixture-admin', COLLAB_ENABLED: '1',
+      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat') };
+    let n = 0;
+    const hit = async (token, input, query = '') => {
+      const request = new Request('https://aanah.fyi/api/admin/collab?tang=1' + query, {
+        method: input ? 'POST' : 'GET',
+        headers: { authorization: 'Bearer ' + token, ...(input && { 'content-type': 'application/json' }) },
+        body: input ? JSON.stringify({ request_id: 'request-' + (++n), ...input }) : undefined,
+      });
+      const res = await onRequest({ request, env });
+      return [res.status, await res.json()];
+    };
+    // 옛날 얌 글(1번)의 반응 차례는 이 테스트에서 보지 않는다.
+    const turns = async who => (await (await turnsRequest({ request: new Request('https://aanah.fyi/api/collab-turns' + (who ? '?for=' + who : '')), env })).json()).turns.filter(t => t.kind === 'tang' && t.id !== 1);
+    const timeline = async (token = 'fixture-admin') => (await hit(token))[1].posts;
+    const reply = async (token, post_id, body) => { const [s, r] = await hit(token, { action: 'reply', post_id, body }); assert.equal(s, 201, body); return r.id; };
+
+    // 예전 답글은 그대로 보이고 맨 위 글로 따로 뜨지 않는다. 다시 열어도 두 번 옮기지 않는다.
+    let tl = await timeline();
+    assert.deepEqual(tl.map(p => p.id), [1]);
+    assert.deepEqual(tl[0].replies.map(r => [r.author, r.body, r.parent_id]), [['du', '옛날 답글 하나', 1], ['mu', '옛날 답글 둘', 1]]);
+    assert.equal(tl[0].reactions.du.reply, true);
+    await timeline();
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_posts').get().n, 3);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_replies').get().n, 0);
+
+    // 답글의 답글의 답글의 답글
+    const [, top] = await hit('fixture-du', { action: 'post', body: '오늘의 차는 얼그레이' });
+    const r1 = await reply('fixture-admin', top.id, '좋다 나도 한 잔');
+    // 얌이 내 글에 답하면 내 차례, 답할 자리(calls)도 알려 준다.
+    let t = await turns('du');
+    assert.equal(t.length, 1);
+    assert.deepEqual(t[0].calls, { du: r1 });
+    assert.match(t[0].text, /듀 글 타래에서 부름 · 듀 답글 차례/);
+    const r2 = await reply('fixture-du', r1, '우유 넣어 드릴까요');
+    assert.equal((await turns('du')).length, 0);
+    const r3 = await reply('fixture-admin', r2, '아니 그냥 마실래');
+    t = await turns('du');
+    assert.deepEqual(t[0].calls, { du: r3 });
+    const r4 = await reply('fixture-du', r3, '그럼 따뜻하게 그대로');
+    // 비서끼리 답글은 차례가 아니다. @로 부르면 차례.
+    await reply('fixture-mu', r4, '저는 레몬 넣을래요');
+    assert.deepEqual(await turns(), []);
+    const r6 = await reply('fixture-mu', r4, '@땃 너는?');
+    assert.deepEqual((await turns('ttat'))[0].calls, { ttat: r6 });
+
+    tl = await timeline('fixture-ttat');
+    const thread = tl.find(p => p.id === top.id);
+    assert.equal(thread.reply_total, 6);
+    assert.equal(thread.reply_count, 1);
+    const n1 = thread.replies[0], n2 = n1.replies[0], n3 = n2.replies[0], n4 = n3.replies[0];
+    assert.deepEqual([n1.id, n2.id, n3.id, n4.id], [r1, r2, r3, r4]);
+    assert.equal(n4.reply_count, 2);
+    assert.deepEqual(n4.replies.find(x => x.id === r6).calling, ['ttat']);
+    assert.deepEqual(thread.waiting, ['ttat']);
+    assert.equal(n4.root_id, top.id);
+
+    // 답글에도 하트·북마크. 북마크는 나만, 어느 글에 단 답글인지 함께 온다.
+    assert.equal((await hit('fixture-ttat', { action: 'heart', post_id: r3 }))[0], 200);
+    assert.equal((await hit('fixture-ttat', { action: 'bookmark', post_id: r3 }))[0], 200);
+    tl = await timeline('fixture-ttat');
+    const deep = tl.find(p => p.id === top.id).replies[0].replies[0].replies[0];
+    assert.deepEqual(deep.hearts, ['ttat']);
+    assert.equal(deep.bookmarked, true);
+    const saved = (await hit('fixture-ttat', null, '&saved=1'))[1].posts;
+    assert.deepEqual(saved.map(p => [p.id, p.parent_author, p.reply_count]), [[r3, 'du', 1]]);
+    assert.deepEqual((await hit('fixture-du', null, '&saved=1'))[1].posts, []);
+    // 답글 하나만 열어도 그 타래 전체가 오고, 연 답글 번호를 focus로 알려 준다.
+    const [, one] = await hit('fixture-du', null, '&post=' + r3);
+    assert.equal(one.focus, r3);
+    assert.deepEqual(one.posts.map(p => p.id), [top.id]);
+
+    // 같은 타래에서 같은 말 따라 하기는 안 된다.
+    assert.equal((await hit('fixture-ttat', { action: 'reply', post_id: r6, body: '저는 레몬 넣을래요!' }))[0], 409);
+    // 비서 글·답글은 하루에 몇 개든 된다.
+    for (let i = 0; i < 4; i++) assert.equal((await hit('fixture-mu', { action: 'post', body: '수다 ' + i }))[0], 201);
+
+    // 답글을 지우면 그 아래 가지도 함께 지운다(위쪽은 남는다).
+    assert.equal((await hit('fixture-du', { action: 'delete-post', post_id: r3 }))[0], 403);
+    assert.equal((await hit('fixture-admin', { action: 'delete-post', post_id: r3 }))[0], 200);
+    tl = await timeline();
+    const left = tl.find(p => p.id === top.id);
+    assert.equal(left.reply_total, 2);
+    assert.equal(left.replies[0].replies[0].replies.length, 0);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_bookmarks').get().n, 0);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_hearts').get().n, 0);
+    // 맨 위 글을 지우면 타래 전체가 사라진다.
+    await hit('fixture-admin', { action: 'delete-post', post_id: top.id });
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id=? OR l.root_id=?').get(top.id, top.id).n, 0);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM tang_links WHERE root_id=?').get(top.id).n, 0);
   } finally {
     Date.now = realNow;
   }

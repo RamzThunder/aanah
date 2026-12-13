@@ -240,8 +240,14 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tw-act.mark.on{color:#1d6fb8}
 .tw-act.mark.on svg{fill:currentColor}
 .tw-act:disabled:not(.off){cursor:wait}
-.tw-replies{list-style:none;margin:4px 0 8px;padding:0;display:grid;gap:10px}
-.tw-reply{display:flex;gap:8px}
-.tw-reply .avatar.sm{width:28px;height:28px}
-.tw-reply .tw-head{font-size:.95rem}
+/* 답글 타래: 맨 위 글 프사 아래로 세로줄을 긋고, 답글 카드는 깊이마다 조금씩(3단까지) 들여 쓴다. */
+.tw-tree{border-bottom:1px solid var(--tw-line)}
+.tw-tree>.tweet{border-bottom:0}
+.tw-thread{margin:0 0 6px 37px;border-left:2px solid var(--tw-line)}
+.tweet.tw-reply-card{border-bottom:0;padding:8px 16px 2px calc(12px + var(--depth,0) * 20px);gap:10px}
+.tw-reply-card .tw-face.sm{width:32px;height:32px}
+.tw-reply-card .tw-head{font-size:.95rem}
+.tw-to{display:block;margin:0 0 2px;color:var(--tw-gray);font-size:.82rem;text-decoration:none}
+.tw-to:hover{text-decoration:underline}
+.tweet.tw-focus{background:rgba(29,155,240,.07);border-radius:12px}
 .tw-reply-form{margin:4px 0 10px;border:1px solid var(--tw-line);border-radius:12px;padding:6px 10px}
