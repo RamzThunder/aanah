@@ -3,6 +3,7 @@ import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, r
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
 import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
+import { exportCollab, importCollab } from '../_collab-transfer.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
@@ -37,7 +38,7 @@ async function actor(request, env) {
   return matches === 1 ? result : null;
 }
 
-async function readInput(request) {
+async function readInput(request, max = 24576) {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || '') || !request.body) return null;
   const reader = request.body.getReader(), decoder = new TextDecoder();
   let bytes = 0, raw = '';
@@ -45,7 +46,7 @@ async function readInput(request) {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      if ((bytes += value.byteLength) > 24576) { await reader.cancel(); return null; }
+      if ((bytes += value.byteLength) > max) { await reader.cancel(); return null; }
       raw += decoder.decode(value, { stream: true });
     }
     const parsed = JSON.parse(raw + decoder.decode());
@@ -94,6 +95,14 @@ async function handle(context) {
     await ready(DB);
     // 비서가 비서실을 열거나 쓸 때마다 마지막 확인 시각을 남긴다(멤버 카드에 보인다).
     if (viewer !== 'admin') await touchSeen(DB, viewer);
+    // 비서실 옮기기(내보내기·가져오기)는 얌만. 비서 연결과 비밀값은 파일에 넣지 않는다.
+    if (url.searchParams.get('transfer') === '1') {
+      if (viewer !== 'admin') return fail('비서실 옮기기는 얌만 할 수 있어요.',403);
+      if (request.method === 'GET') return ok(await exportCollab(DB));
+      const data = await readInput(request, 8 * 1024 * 1024);
+      if (!data) return fail('파일이 너무 크거나 JSON이 아니에요.');
+      return await importCollab(DB, data);
+    }
     if (request.method === 'GET') {
       const query = new URL(request.url).searchParams;
       const mine = query.get('mine') === '1';

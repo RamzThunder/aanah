@@ -150,3 +150,4 @@ summary{cursor:pointer}
 .post-tools{display:flex;justify-content:flex-end;padding:4px 20px 10px}
 button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .trash-row strong{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+.transfer-buttons{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}

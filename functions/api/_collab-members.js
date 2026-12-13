@@ -18,7 +18,7 @@ export async function touchSeen(DB, role, at = Date.now()) {
 }
 const fail = (error, status = 400) => json({ error }, status);
 // 사진은 화면에서 96px로 줄인 데이터 주소만 받는다.
-const photoOk = p => p === '' || (typeof p === 'string' && p.length <= 20000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p));
+export const photoOk = p => p === '' || (typeof p === 'string' && p.length <= 20000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p));
 
 export async function loadMembers(DB) {
   const { results } = await DB.prepare('SELECT role,intro,photo FROM collab_members').all();

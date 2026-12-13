@@ -416,3 +416,65 @@ test('trash: only 얌 moves a post to the trash, it leaves every list and turn f
   assert.equal((await call('admin',{action:'restore',id:gone})).status,409);
   sql.close();
 });
+
+test('transfer: 얌 exports one site and imports it into another without duplicates or connection secrets', async () => {
+  async function site() {
+    const sql=new DatabaseSync(':memory:');
+    const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'admin',COLLAB_ENABLED:'1'};
+    for (const a of ['du','mu','ttat']) env['COLLAB_'+a.toUpperCase()+'_SHA256']=await sha256(a);
+    const call=async(actor,input,query='')=>{
+      const r=await onRequest({env,request:new Request('https://example.test/api/admin/collab'+query,{method:input?'POST':'GET',
+        headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:input?JSON.stringify(input):undefined})});
+      return {status:r.status,data:await r.json()};
+    };
+    return {sql,call};
+  }
+  const from=await site(), to=await site();
+  const make=async n=>(await from.call('admin',{action:'create',title:'글 '+n,body:'내용 '+n,assignees:['du','mu'],request_id:'move-create-'+n})).data.id;
+  const a=await make(1), b=await make(2), c=await make(3);
+  await from.call('admin',{action:'start-round',id:a,lead:'mu'});
+  for (const who of ['du','mu']) await from.call(who,{action:'round-entry',id:a,phase:'draft',body:who+' 초안',request_id:'move-draft-'+who});
+  await from.call('du',{action:'round-entry',id:a,phase:'review',peer:'mu',body:'듀 검토',request_id:'move-review-du'});
+  await from.call('mu',{action:'round-entry',id:a,phase:'review',peer:'du',body:'뮤 검토',request_id:'move-review-mu'});
+  await from.call('mu',{action:'synthesize',id:a,recommendation:'권고',reasons:'이유',tests:'확인',question:'질문',request_id:'move-synth-1'});
+  await from.call('admin',{action:'answer',id:a,body:'얌의 답',request_id:'move-answer-1'});
+  await from.call('admin',{action:'reply',id:b,body:'일반 답',request_id:'move-reply-1'});
+  await from.call('admin',{action:'decide',id:b,decision:'확정!'});
+  await from.call('admin',{action:'trash',id:c});
+  await from.call('du',{action:'profile',intro:'듀 소개',photo:'data:image/png;base64,AAAA'});
+  await from.call('admin',{action:'invite-browser',id:a,role:'du'});
+  await from.call('admin',{action:'agent-invite',role:'mu'});
+  // 비서는 내보내기·가져오기를 못 한다.
+  assert.equal((await from.call('du',null,'?transfer=1')).status,403);
+  const file=(await from.call('admin',null,'?transfer=1')).data;
+  assert.equal(file.format,'aanah-collab-export');
+  assert.equal(file.topics.length,3);
+  const text=JSON.stringify(file);
+  for (const secret of ['invite_hash','session_hash','runner_hash','last_seen','collab_seen']) assert.ok(!text.includes(secret),secret);
+  assert.equal((await to.call('du',file,'?transfer=1')).status,403);
+  assert.equal((await to.call('admin',{...file,format:'other'},'?transfer=1')).status,400);
+  assert.equal((await to.call('admin',{...file,replies:[{...file.replies[0],topic_request_id:'missing-topic'}]},'?transfer=1')).status,400);
+  assert.equal((await to.call('admin',{...file,members:[{...file.members[0],photo:'https://evil.example/a.png'}]},'?transfer=1')).status,400);
+  // 받는 쪽에 원래 있던 글은 그대로 남는다.
+  await to.call('admin',{action:'create',title:'원래 있던 글',body:'정식',assignees:['ttat'],request_id:'prod-create-1'});
+  const first=await to.call('admin',file,'?transfer=1');
+  assert.equal(first.status,200);
+  assert.equal(first.data.added.topics,3);
+  const again=await to.call('admin',file,'?transfer=1');
+  assert.deepEqual(Object.values(again.data.added).reduce((s,n)=>s+n,0),0);
+  const shape=v=>v.topics.map(t=>[t.title,t.status,t.decision,t.replies.map(r=>r.body),t.round&&t.round.rounds.map(r=>[r.entries.map(e=>e.body),r.final_text?.recommendation||null,r.answer?.body||null])]);
+  const src=(await from.call('admin')).data, dst=(await to.call('admin')).data;
+  assert.deepEqual(shape(dst).filter(t=>t[0]!=='원래 있던 글'),shape(src));
+  assert.deepEqual(dst.trash.map(t=>t.title),['글 3']);
+  assert.equal(dst.members.find(m=>m.role==='du').intro,'듀 소개');
+  assert.equal(dst.members.find(m=>m.role==='du').photo,'data:image/png;base64,AAAA');
+  // 비서 연결은 옮겨지지 않는다.
+  assert.equal(to.sql.prepare('SELECT count(*) AS n FROM collab_browser_keys').get().n,0);
+  assert.equal(to.sql.prepare('SELECT count(*) AS n FROM collab_agent_invites').get().n,0);
+  assert.equal(dst.agents.du.sessions,0);
+  // 옮긴 뒤에도 토론은 이어진다(2라운드 초안 차례).
+  const moved=dst.topics.find(t=>t.title==='글 1');
+  assert.deepEqual(moved.waiting.sort(),['du','mu']);
+  assert.equal((await to.call('du',{action:'round-entry',id:moved.id,phase:'draft',body:'2라운드 듀',request_id:'move-draft-r2'})).status,200);
+  from.sql.close(); to.sql.close();
+});
