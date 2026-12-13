@@ -1,5 +1,8 @@
 const $ = id => document.getElementById(id);
 const key = 'aanah-admin-key';
+const pendingTtatHash = new URLSearchParams(location.hash.slice(1)).get('ttat');
+if (pendingTtatHash) history.replaceState(null,'',location.pathname+location.search);
+
 const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const states = { waiting: '답변 대기', review: '얌 결정 대기', decided: '결정 완료' };
 let reviewing = false, next = null, loading = false, rerun = false;
@@ -102,6 +105,57 @@ function renderRound(topic) {
 }
 
 
+function connections(topic) {
+  const details = el('details',undefined,'round');
+  details.append(el('summary','비서 연결 관리'),el('p','이 안건에만 접근하는 30분짜리 일회용 링크예요. 해당 비서에게만 전달해주세요.','meta'));
+  for (const role of topic.assignees) {
+    const line=el('div',undefined,'connection');
+    const invite=el('button',label(role)+' 연결 링크 만들기');
+    const revoke=el('button',label(role)+' 연결 끊기');
+    const result=el('div',undefined,'connection-result');
+    result.setAttribute('aria-live','polite');
+    if(!topic.decision)line.append(invite);
+    if (!topic.decision && role==='ttat' && /^[a-f0-9]{64}$/.test(pendingTtatHash||'')) {
+      const register=el('button','이 안건에 땃 예약 연결','primary');
+      register.onclick=async()=>{
+        if(register.disabled || !confirm('이 안건에서 땃이 자기 차례를 확인하고 답할 수 있도록 3일간 허용할까요?'))return;
+        register.disabled=true;
+        try {
+          await api({action:'register-runner',id:topic.id,role,hash:pendingTtatHash});
+          result.textContent='땃 예약 연결을 등록했어요. 이제 땃의 차례 확인을 시험할 수 있어요.';
+        }catch(err){result.textContent=err.message;register.disabled=false;}
+      };
+      line.append(register);
+      details.open=true;
+    }
+    line.append(revoke,result); details.append(line);
+    invite.onclick=async()=>{
+      if(invite.disabled)return;
+      invite.disabled=true;
+      try {
+        const { code }=await api({action:'invite-browser',id:topic.id,role});
+        const link=new URL('/collab-inbox',location.origin);link.hash='invite='+code;
+        result.replaceChildren();
+        const field=el('input');field.type='text';field.readOnly=true;field.value=link.href;
+        field.setAttribute('aria-label',label(role)+' 일회용 연결 링크');
+        const copy=el('button','링크 복사');
+        copy.onclick=async()=>{try{await navigator.clipboard.writeText(link.href);copy.textContent='복사됨';}catch{field.select();}};
+        result.append(field,copy);
+      }catch(err){result.textContent=err.message;}
+      finally{invite.disabled=false;}
+    };
+    revoke.onclick=async()=>{
+      if(!confirm(label(role)+'의 기존 세션과 미사용 링크를 끊을까요?'))return;
+      revoke.disabled=true;
+      try {await api({action:'revoke-browser',id:topic.id,role});result.textContent='연결을 끊었어요.';}
+      catch(err){result.textContent=err.message;}
+      finally{revoke.disabled=false;}
+    };
+  }
+  return details;
+}
+
+
 function card(topic, open) {
   const article = el('article', undefined, 'panel');
   article.id = 'topic-' + topic.id;
@@ -128,6 +182,7 @@ function card(topic, open) {
     if (topic.assignees.length >= 2) thread.append(startForm(topic));
     thread.append(formFor(topic, 'reply', '일반 답변', '답변 남기기'), formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
   }
+  thread.append(connections(topic));
   article.append(thread);
   return article;
 }
@@ -149,7 +204,7 @@ async function load(append = false) {
     const list = $('topics'), open = new Set([...list.querySelectorAll('details[open]')].map(d => d.parentElement.id));
     if (!append) list.replaceChildren();
     if (!data.topics.length && !append) list.append(el('p', reviewAtStart ? '아직 결정할 안건이 없어요.' : '첫 안건을 올려보세요.', 'panel'));
-    for (const topic of data.topics) list.append(card(topic, open.has('topic-' + topic.id)));
+    for (const topic of data.topics) list.append(card(topic, open.has('topic-' + topic.id) || Boolean(pendingTtatHash)));
     next = data.next_before;
     $('more').hidden = !next;
   } catch (error) { notice(error.message); }

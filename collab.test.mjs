@@ -130,3 +130,57 @@ test('an existing topic proceeds through private drafts, cross-review and one sy
   assert.deepEqual(await topics('admin','?mine=1'),[]);
   sql.close();
 });
+
+test('agent browser invites and runner keys are one-topic scoped and revocable', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const origin='https://example.test';
+  const root=origin+'/api/admin/collab';
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'fixture-admin',COLLAB_ENABLED:'1'};
+  async function call(body,{admin=false,cookie,reqOrigin=origin,query='',bearer}={}){
+    const r=await onRequest({env,request:new Request(root+query,{
+      method:body?'POST':'GET',headers:{
+        ...(admin&&{authorization:'Bearer fixture-admin'}),...(bearer&&{authorization:'Bearer '+bearer}),...(cookie&&{cookie}),
+        ...(body&&{origin:reqOrigin,'content-type':'application/json'}),
+      },body:body?JSON.stringify(body):undefined,
+    })});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')};
+  }
+  async function create(suffix){
+    return (await call({action:'create',title:'안건 '+suffix,body:'검토 '+suffix,assignees:['ttat','du','mu'],request_id:'create-fixture-'+suffix},{admin:true})).data.id;
+  }
+  const one=await create('one'),two=await create('two');
+  assert.equal((await call({action:'start-round',id:one,lead:'ttat'},{admin:true})).status,200);
+  const req={action:'invite-browser',id:one,role:'mu'};
+  assert.equal((await call(req)).status,401);
+  assert.equal((await call({...req,role:'admin'},{admin:true})).status,404);
+  const invite=(await call(req,{admin:true})).data.code;
+  assert.match(invite,/^[a-f0-9]{64}$/);
+  assert.equal((await call({invite},{query:'?join=1',reqOrigin:'https://other.test'})).status,403);
+  const init=await call({invite},{query:'?join=1'});
+  assert.equal(init.status,200);
+  assert.equal(init.data.viewer,'mu');
+  assert.match(init.cookie,/; Secure; HttpOnly; SameSite=Strict$/);
+  assert.equal((await call({invite},{query:'?join=1'})).status,401);
+  const cookie=init.cookie.split(';')[0];
+  const view=await call(null,{cookie});
+  assert.deepEqual(view.data.topics.map(t=>t.id),[one]);
+  assert.equal(view.data.viewer,'mu');
+  assert.equal((await call({action:'decide',id:one,decision:'승인'},{cookie})).status,403);
+  assert.equal((await call({action:'round-entry',id:two,phase:'draft',body:'다른 안건',request_id:'draft-bad-two'},{cookie})).status,403);
+  const draft={action:'round-entry',id:one,phase:'draft',body:'뮤 입장',request_id:'draft-mu-one',actor:'admin'};
+  assert.equal((await call(draft,{cookie,reqOrigin:'https://other.test'})).status,403);
+  assert.equal((await call(draft,{cookie})).status,200);
+  assert.equal((await call(null,{cookie})).data.topics[0].round.entries[0].author,'mu');
+  assert.equal((await call({action:'revoke-browser',id:one,role:'mu'},{admin:true})).status,200);
+  assert.equal((await call(null,{cookie})).status,401);
+  const bearer='d'.repeat(64),hash=await sha256(bearer);
+  assert.equal((await call({action:'register-runner',id:one,role:'ttat',hash},{admin:true})).status,200);
+  assert.equal((await call({action:'register-runner',id:two,role:'du',hash},{admin:true})).status,409);
+  const pending=await call(null,{bearer,query:'?mine=1'});
+  assert.equal(pending.data.viewer,'ttat');
+  assert.deepEqual(pending.data.topics.map(t=>t.id),[one]);
+  assert.equal((await call({action:'round-entry',id:one,phase:'draft',body:'땃 의견',request_id:'draft-ttat-one'},{bearer})).status,200);
+  assert.equal((await call({action:'start-round',id:two,lead:'ttat'},{bearer})).status,403);
+  assert.equal((await call({action:'revoke-browser',id:one,role:'ttat'},{admin:true})).status,200);
+  assert.equal((await call(null,{bearer})).status,401);
+  sql.close();
+});

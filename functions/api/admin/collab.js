@@ -1,4 +1,5 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
+import { accessSchema, browserActor, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
@@ -8,6 +9,7 @@ const schema = [
   "CREATE TABLE IF NOT EXISTS collab_replies (id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL REFERENCES collab_topics(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(topic_id,author,request_id))",
   "CREATE INDEX IF NOT EXISTS collab_replies_topic ON collab_replies(topic_id,id)",
   ...roundSchema,
+  ...accessSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -57,15 +59,23 @@ async function ready(DB) {
 
 export async function onRequest({ request, env }) {
   if (env.COLLAB_ENABLED !== '1') return fail('협업함이 아직 열리지 않았어요.', 503);
-  const viewer = await actor(request, env);
-  if (!viewer) return fail('협업함에 접근할 권한이 없어요.', 401);
-  if (!env.DB) return fail('협업함 저장소가 아직 연결되지 않았어요.', 503);
   if (!['GET', 'POST'].includes(request.method)) return fail('지원하지 않는 요청이에요.', 405);
-  if (request.method === 'POST') {
-    const origin = request.headers.get('origin');
-    if (origin && origin !== new URL(request.url).origin) return fail('허용되지 않은 요청이에요.', 403);
-  }
+  const url = new URL(request.url), origin = request.headers.get('origin');
+  if (request.method === 'POST' && origin && origin !== url.origin) return fail('허용되지 않은 요청이에요.', 403);
   const DB = env.DB;
+  if (request.method === 'POST' && url.searchParams.get('join') === '1') {
+    if (origin !== url.origin) return fail('게시판에서 직접 연결해주세요.',403);
+    if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
+    return await redeemBrowser(DB,await readInput(request));
+  }
+  const auth = await actor(request,env);
+  const browser = !request.headers.has('authorization') && !auth ? await browserActor(request,DB) : null;
+  const runner = request.headers.has('authorization') && !auth ? await runnerActor(request,DB) : null;
+  const roleScope = browser || runner;
+  const viewer = auth || roleScope?.role;
+  if (!viewer) return fail('협업함에 접근할 권한이 없어요.',401);
+  if (browser && request.method === 'POST' && origin !== url.origin) return fail('게시판에서 직접 답해주세요.',403);
+  if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
   try {
     await ready(DB);
     if (request.method === 'GET') {
@@ -77,6 +87,10 @@ export async function onRequest({ request, env }) {
         const match = mineFilter(viewer);
         where = 'WHERE ' + match.sql;
         bindings.push(...match.args);
+      }
+      if (roleScope) {
+        where += (where ? ' AND ' : 'WHERE ') + 't.id=?';
+        bindings.push(roleScope.topic_id);
       }
       const rawBefore = query.get('before');
       if (rawBefore !== null) {
@@ -111,6 +125,15 @@ export async function onRequest({ request, env }) {
     if (!input) return fail('올바른 JSON을 보내주세요.');
     const { action, id, request_id } = input;
     const at = Date.now();
+    if (roleScope && (Number(roleScope.topic_id)!==id || !['round-entry','synthesize'].includes(action))) {
+      return fail('연결된 안건의 본인 차례에만 답할 수 있어요.',403);
+    }
+    if (['invite-browser','revoke-browser','register-runner'].includes(action)) {
+      if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
+      if (!validId(id)) return fail('잘못된 안건 번호예요.');
+      return await manageBrowser(DB,input,at);
+    }
+
     if (action === 'create') {
       const title = text(input.title, 120), body = text(input.body, 3000);
       if (!idKey(request_id) || !title || !body || !Array.isArray(input.assignees) ||
