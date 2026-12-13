@@ -33,14 +33,12 @@ function parseFinal(body) {
 }
 
 // ?mine=1 목록: 관리자는 "얌 차례"인 안건, 비서는 지금 자기 차례인 안건.
+// 토론(라운드)이 시작되기 전 안건은 쓸 칸이 없으니 누구의 차례로도 잡지 않는다.
 export function mineFilter(viewer) {
-  if (viewer === 'admin') return {
-    sql:"t.decision IS NULL AND (d.phase='complete' OR (d.phase IS NULL AND NOT EXISTS (SELECT 1 FROM json_each(t.assignees) a WHERE NOT EXISTS (SELECT 1 FROM collab_replies r WHERE r.topic_id=t.id AND r.author=a.value))))",
-    args:[],
-  };
+  if (viewer === 'admin') return { sql:"t.decision IS NULL AND d.phase='complete'", args:[] };
   return {
-    sql:"t.decision IS NULL AND ((d.phase IS NULL AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?) AND NOT EXISTS (SELECT 1 FROM collab_replies r WHERE r.topic_id=t.id AND r.author=?)) OR (d.phase IN ('draft','review') AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?) AND NOT EXISTS (SELECT 1 FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase AND e.author=?)) OR (d.phase='synthesis' AND d.lead=?))",
-    args:[viewer,viewer,viewer,viewer,viewer],
+    sql:"t.decision IS NULL AND ((d.phase IN ('draft','review') AND EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?) AND NOT EXISTS (SELECT 1 FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase AND e.author=?)) OR (d.phase='synthesis' AND d.lead=?))",
+    args:[viewer,viewer,viewer],
   };
 }
 

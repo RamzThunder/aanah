@@ -48,7 +48,8 @@ summary{cursor:pointer}
 .group-count,.red-num{color:var(--red)}
 .board{list-style:none;margin:0;padding:0}
 .board li+li{border-top:1px solid var(--line)}
-.row{display:grid;gap:6px;padding:14px 20px 15px;text-decoration:none}
+.row{display:grid;gap:5px;padding:14px 20px 15px;text-decoration:none}
+.row-state{font-size:.84rem;color:var(--navy);font-weight:600}.row-state.done{color:var(--sub);font-weight:500}
 .row:active{background:var(--soft)}
 .row-title{font-size:1.05rem;line-height:1.45;font-weight:500;overflow-wrap:anywhere}
 .row-count{color:var(--red);font-weight:600;margin-left:5px;font-size:.95rem}
@@ -65,7 +66,8 @@ summary{cursor:pointer}
 .badge.red{color:var(--red);border:1px solid var(--red)}
 .badge.gray{color:var(--sub);border:1px solid #cfcfd4}
 .meta .badge{margin:0 6px 0 0}
-.new{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--red);color:#fff;font-size:.62rem;font-weight:800;margin-left:6px;vertical-align:1px;line-height:1}
+/* N: 글자 줄 가운데에 맞춘 작은 빨간 동그라미. inline-grid는 아이폰에서 줄 아래로 처져서 inline-flex로 둔다. */
+.new{display:inline-flex;align-items:center;justify-content:center;flex:none;width:15px;height:15px;border-radius:50%;background:var(--red);color:#fff;font:800 10px/1 system-ui,sans-serif;margin-left:5px;vertical-align:middle;position:relative;top:-1px}
 .tag{display:inline-block;background:#eef3fb;color:var(--navy);border-radius:999px;padding:0 9px;font-weight:600;font-size:.8rem}
 
 /* 글 화면 */
@@ -123,3 +125,23 @@ summary{cursor:pointer}
 .dock button{border:0;background:none;min-height:52px;padding:0 8px;font-weight:500;font-size:1rem}
 .red-pill{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:.8rem;font-weight:700;vertical-align:1px}
 @media(min-width:760px){.dock{left:50%;right:auto;width:720px;transform:translateX(-50%)}}
+
+/* 화면 이동 버튼(댓글 수, 첫댓글로, 댓글쓰기)으로 내려갈 때 위쪽 고정 줄에 가려지지 않게 */
+#comments,.cmt,#write,#composer,.fold-round{scroll-margin-top:calc(var(--bar) + 10px)}
+/* 아래 고정 줄: 글을 쓰는 동안(자판이 올라올 때)과 메뉴가 열렸을 때는 숨긴다 */
+.dock.typing,.dock.away{display:none}
+.dock>button:not([hidden]){flex:1 1 0;min-width:0;white-space:nowrap}
+.dock>.icon:not([hidden]){flex:0 0 48px}
+
+/* 글 맨 위 고정 권고안 */
+.pinned{margin:16px 20px 0;padding:14px 16px;border:1px solid #f1c7c8;background:#fff8f8;border-radius:12px}
+.pinned .pin-label{display:inline-block;margin:0 0 4px;padding:0 8px;border-radius:999px;background:var(--red);color:#fff;font-size:.74rem;font-weight:700}
+.pinned .part{margin:8px 0 0}.pinned .body{font-size:1rem}
+
+/* 접힌 지난 라운드 */
+.fold-round{border-bottom:1px solid var(--line)}
+.fold-round>summary{padding:12px 20px;background:var(--soft);color:#555;font-size:.88rem;font-weight:600;list-style-position:inside}
+.fold-round[open]>summary{border-bottom:1px solid var(--line)}
+
+/* 멤버 카드의 마지막 확인 시각 */
+.member .seen{margin:4px 0 0;color:var(--sub);font-size:.84rem}

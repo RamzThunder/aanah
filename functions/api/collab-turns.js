@@ -6,7 +6,7 @@
 import { json } from './_lib.js';
 
 const LABELS = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
-const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', complete: '얌 답 기다림', reply: '일반 답변' };
+const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', complete: '얌 답 기다림' };
 
 export async function onRequest({ request, env }) {
   if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
@@ -18,23 +18,17 @@ export async function onRequest({ request, env }) {
     try {
       const { results } = await env.DB.prepare(
         "SELECT t.id,t.assignees,d.lead,d.round_no,d.phase,d.updated_at," +
-        "(SELECT json_group_array(e.author) FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase) AS done," +
-        "(SELECT json_group_array(r.author) FROM collab_replies r WHERE r.topic_id=t.id) AS replied " +
+        "(SELECT json_group_array(e.author) FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase) AS done " +
         "FROM collab_topics t LEFT JOIN collab_loops d ON d.topic_id=t.id WHERE t.decision IS NULL ORDER BY t.id DESC LIMIT 50"
       ).all();
       for (const row of results) {
         const assignees = JSON.parse(row.assignees);
         let waiting, phase;
-        if (row.phase) {
-          phase = row.phase;
-          const done = JSON.parse(row.done || '[]');
-          waiting = phase === 'complete' ? ['admin'] : phase === 'synthesis' ? [row.lead] : assignees.filter(a => !done.includes(a));
-        } else {
-          phase = 'reply';
-          const replied = JSON.parse(row.replied || '[]');
-          waiting = assignees.filter(a => !replied.includes(a));
-          if (!waiting.length) waiting = ['admin'];
-        }
+        // 토론이 시작되기 전 안건은 아무의 차례도 아니어서 목록에 넣지 않는다.
+        if (!row.phase) continue;
+        phase = row.phase;
+        const done = JSON.parse(row.done || '[]');
+        waiting = phase === 'complete' ? ['admin'] : phase === 'synthesis' ? [row.lead] : assignees.filter(a => !done.includes(a));
         if (only && !waiting.includes(only)) continue;
         turns.push({
           id: row.id, round: row.round_no || null, phase, waiting, updated_at: row.updated_at || null,

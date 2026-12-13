@@ -1,4 +1,5 @@
-import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, openId, wireChrome, setDock, phaseNames } from '/collab-ui.mjs';
+import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
+const book = seenBook('admin');
 const $ = id => document.getElementById(id);
 const key = 'aanah-admin-key';
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -15,7 +16,6 @@ let importedFingerprint = '';
 if (pendingTtatHash || fragment.has('draft')) history.replaceState(null,'',location.pathname+location.search);
 
 const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
-const states = { waiting: '답변 대기', review: '얌 차례', decided: '확정됨' };
 let reviewing = false, next = null, loading = false, rerun = false, loaded = [], photos = {}, members = [];
 const label = who => labels[who] || '비서';
 const when = timestamp => new Date(timestamp).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' });
@@ -124,6 +124,8 @@ function renderMembers(list) {
   $('strip').replaceChildren(memberStrip(list, () => chrome.setDrawer(true)));
 }
 
+// 방금 연결을 끊은 비서. 다시 그린 줄에 "새 링크를 만들어 주세요"를 띄운다.
+let justCut = null;
 function agentPanel(agents) {
   const panel = $('agents');
   panel.replaceChildren(el('h2','비서 연결 (한 번만 하면 돼요)','drawer-title'),
@@ -139,6 +141,7 @@ function agentPanel(agents) {
     row.append(el('strong',label(role)), el('span', info.sessions ? '연결됨 · 마지막 접속 ' + (info.last_seen ? when(info.last_seen) : '없음') : '아직 연결 안 됨','meta'), make);
     if (info.sessions) row.append(cut);
     row.append(result);
+    if (justCut === role && !info.sessions) { result.textContent = '연결을 끊었어요. 다시 붙이려면 「연결 링크 만들기」로 새 링크를 만들어 이 비서 브라우저에서 열어 주세요.'; justCut = null; }
     make.onclick = async () => {
       if (make.disabled) return;
       make.disabled = true;
@@ -156,7 +159,7 @@ function agentPanel(agents) {
     cut.onclick = async () => {
       if (!confirm(label(role)+'의 고정 연결을 모두 끊을까요? 다시 쓰려면 새 링크를 열어야 해요.')) return;
       cut.disabled = true;
-      try { await api({ action:'agent-revoke', role }); await load(); }
+      try { await api({ action:'agent-revoke', role }); justCut = role; await load(); }
       catch (error) { result.textContent = error.message; cut.disabled = false; }
     };
     list.append(row);
@@ -215,20 +218,19 @@ function connections(topic) {
 }
 
 
-function statusOf(topic) {
-  if (topic.decision) return '확정됨';
-  if (topic.round) return topic.round.round_no + '라운드 · ' + phaseNames[topic.round.phase];
-  return states[topic.status] + (topic.status === 'waiting' ? ' · ' + topic.waiting.map(label).join(', ') : '');
-}
 
 // 글 화면: 제목·글쓴이 → 본문 → 댓글(비서 의견, 정리, 얌의 답) → 댓글쓰기(지금 할 수 있는 일).
 function post(topic) {
   const article = el('article', undefined, 'post');
-  article.append(postHead(topic, photos, statusOf(topic)), el('div', topic.body, 'post-body body'));
+  const since = visit(book, topic.id);
+  article.append(postHead(topic, photos));
+  const pin = pinned(topic);
+  if (pin) article.append(pin);
+  article.append(el('div', topic.body, 'post-body body'));
   const loop = topic.round;
   const state = '참가: ' + topic.assignees.map(label).join(', ') +
     (loop && !topic.decision ? ' · 정리 담당: ' + label(loop.lead) + (loop.waiting.length ? ' · 지금 차례: ' + loop.waiting.map(label).join(', ') : '') : '');
-  article.append(el('p', state, 'post-state'), commentList(topic, photos, () => void load()));
+  article.append(el('p', state, 'post-state'), commentList(topic, photos, () => void load(), { since, viewer: 'admin' }));
   const write = el('section', undefined, 'write');
   write.id = 'write';
   write.append(el('h3', '댓글쓰기', 'write-title'));
@@ -257,10 +259,11 @@ function renderView() {
   setDock(Boolean(topic), topic, { backHref: '/admin' });
   if (topic) { $('postview').replaceChildren(post(topic)); return; }
   $('postview').replaceChildren();
+  leave();
   if (id && !loading) notice('그 글을 목록에서 찾지 못했어요. 「이전 글 더 보기」로 더 불러올 수 있어요.');
   const list = $('topics');
   if (!loaded.length) list.replaceChildren(el('p', reviewing ? '지금은 얌 차례인 글이 없어요.' : '첫 글을 올려 보세요.', 'empty'));
-  else list.replaceChildren(...sections(loaded, 'admin', t => boardRow(t, photos, statusOf(t))));
+  else list.replaceChildren(...sections(loaded, 'admin', t => boardRow(t, photos, { viewer: 'admin', book })));
 }
 
 async function load(append = false) {

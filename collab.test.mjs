@@ -51,28 +51,31 @@ test('lit-war pilot: access, assignment, threaded replies, admin decision', asyn
   assert.equal(created, 201);
   assert.deepEqual((await hit('fixture-mu', topic))[1], item);
   const inbox = async (token, query = '?mine=1') => (await hit(token, null, query))[1].topics;
-  let [pending] = await inbox('fixture-du');
-  assert.deepEqual(pending.waiting, ['du','ttat']);
+  // 토론(라운드)이 시작되기 전에는 아무도 차례로 잡히지 않는다.
+  assert.deepEqual(await inbox('fixture-du'), []);
+  let [pending] = await inbox('fixture-du', '');
+  assert.deepEqual(pending.waiting, []);
   assert.equal(pending.author, 'mu');
-  assert.equal(pending.status, 'waiting');
+  assert.equal(pending.status, 'ready');
   assert.equal(pending.project, 'lit-war');
   assert.equal(pending.request_id, undefined);
   assert.deepEqual(await inbox('fixture-mu'), []);
   assert.deepEqual(await inbox('fixture-admin'), []);
   const id = item.id;
   assert.equal((await hit('fixture-du', {action:'decide', id, decision:'5개'}))[0], 403);
+  // 예전 방식의 일반 답변은 그대로 남길 수 있다(차례로 잡히지만 않을 뿐).
   const reply = { action:'reply', id, body:'5개 찬성', request_id:'test-reply-du', author:'ttat' };
   const [replied, answer] = await hit('fixture-du', reply);
   assert.equal(replied, 201);
   assert.deepEqual((await hit('fixture-du', reply))[1], answer);
-  assert.deepEqual(await inbox('fixture-du'), []);
-  [pending] = await inbox('fixture-ttat');
-  assert.deepEqual(pending.waiting, ['ttat']);
+  assert.deepEqual(await inbox('fixture-ttat'), []);
+  [pending] = await inbox('fixture-ttat', '');
+  assert.deepEqual(pending.waiting, []);
   assert.equal(pending.replies.length, 1);
   assert.equal(pending.replies[0].author, 'du');
   assert.equal((await hit('fixture-ttat',{...reply, request_id:'test-reply-ttat'}))[0], 201);
-  const [review] = await inbox('fixture-admin');
-  assert.equal(review.status, 'review');
+  const [review] = await inbox('fixture-admin', '');
+  assert.equal(review.status, 'ready');
   assert.equal((await hit('fixture-admin', {action:'decide', id, decision:'15~20분 테스트부터'}))[0], 200);
   assert.equal((await hit('fixture-ttat',{...reply, request_id:'test-after-close'}))[0], 409);
   assert.deepEqual(await inbox('fixture-admin'), []);
@@ -243,6 +246,8 @@ test('rounds repeat: synthesis asks 얌, 얌 answers, next round opens, only 확
   // 공개 차례 주소: 제목·내용 없이 누구 차례인지만
   const { onRequest: turns } = await import('./functions/api/collab-turns.js');
   const feed=async q=>(await turns({env,request:new Request('https://example.test/api/collab-turns'+q)})).json();
+  // 토론을 시작하지 않은 안건은 누구의 차례도 아니라서 나오지 않는다.
+  await call('admin',{action:'create',title:'시작 전',body:'아직',assignees:['du','ttat'],request_id:'loop-create-idle'});
   const all=await feed('');
   assert.deepEqual(all.turns.map(t=>[t.id,t.round,t.phase,t.waiting]),[[id,2,'complete',['admin']]]);
   assert.equal(JSON.stringify(all).includes('함정'),false);
@@ -310,8 +315,17 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   const renewed=await call(null,{cookie});
   assert.match(renewed.cookie||'',/Max-Age=31536000/);
   assert.ok(sql.prepare('SELECT until FROM collab_agent_sessions').get().until>Date.now()+360*86400000);
+  // 한 비서만 끊고 새 링크로 다시 붙인다. 다른 비서 연결은 그대로다.
+  const mu=(await call({invite:(await call({action:'agent-invite',role:'mu'},{admin:true})).data.code},{query:'?join=1'})).cookie.split(';')[0];
   assert.equal((await call({action:'agent-revoke',role:'du'},{admin:true})).status,200);
   assert.equal((await call(null,{cookie})).status,401);
+  assert.equal((await call(null,{cookie:mu})).status,200);
+  assert.equal((await call(null,{admin:true})).data.agents.du.sessions,0);
+  const again=await call({invite:(await call({action:'agent-invite',role:'du'},{admin:true})).data.code},{query:'?join=1'});
+  assert.equal(again.data.viewer,'du');
+  const back=await call(null,{cookie:again.cookie.split(';')[0]});
+  assert.deepEqual(back.data.topics.map(t=>t.id).sort(),[a,b]);
+  assert.ok(back.data.members.find(m=>m.role==='du').last_seen>0);
   sql.close();
 });
 
@@ -326,6 +340,10 @@ test('member cards: boss intro by default, each assistant edits only their own c
   }
   const members=(await call('du')).data.members;
   assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃']);
+  // 마지막 확인 시각: 열어 본 비서만 남고, 얌은 없다.
+  assert.ok(members[1].last_seen>Date.now()-60000);
+  assert.equal(members[2].last_seen,null);
+  assert.equal(members[0].last_seen,null);
   assert.equal(members[0].intro,'그냥 나는 여러분들의 보스, 얌.');
   assert.equal(members[0].photo,'');
   assert.equal(members[1].intro,'');

@@ -1,7 +1,7 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
 import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
-import { loadMembers, memberSchema, saveMember } from '../_collab-members.js';
+import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
@@ -89,6 +89,8 @@ async function handle(context) {
   if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
   try {
     await ready(DB);
+    // 비서가 비서실을 열거나 쓸 때마다 마지막 확인 시각을 남긴다(멤버 카드에 보인다).
+    if (viewer !== 'admin') await touchSeen(DB, viewer);
     if (request.method === 'GET') {
       const query = new URL(request.url).searchParams;
       const mine = query.get('mine') === '1';
@@ -127,11 +129,10 @@ async function handle(context) {
       const rounds = await loadRounds(DB,shown,viewer);
       const topics = shown.map(({ request_id, ...t }) => {
         const thread = byTopic.get(t.id) || [], assignees = JSON.parse(t.assignees);
-        const waiting = assignees.filter(a => !thread.some(reply => reply.author === a));
-        const d = rounds.get(t.id);
-        const round = d || null;
-        return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : waiting, replies: thread, round,
-          status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round || waiting.length ? 'waiting' : 'review' };
+        const round = rounds.get(t.id) || null;
+        // 토론 시작 전(ready)에는 아무도 기다리지 않는다. 라운드가 열리면 그 라운드의 차례를 따른다.
+        return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : [], replies: thread, round,
+          status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round ? 'waiting' : 'ready' };
       });
       const body = { viewer, topics, members: await loadMembers(DB), next_before: results.length > shown.length ? shown.at(-1).id : null };
       if (viewer === 'admin') body.agents = await agentSummary(DB);

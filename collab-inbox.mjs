@@ -1,4 +1,4 @@
-import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, openId, wireChrome, setDock, phaseNames as phases } from '/collab-ui.mjs';
+import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 const $=id=>document.getElementById(id);
 const note=s=>{$('notice').textContent=s;};
 async function api(data,join=false){
@@ -39,15 +39,17 @@ function entryForm(t,viewer){
   };
   return form;
 }
-let viewer=null,topics=[],photos={};
-const statusOf=t=>t.decision?'완료':t.round?t.round.round_no+'라운드 · '+phases[t.round.phase]:'토론 시작 전';
+let viewer=null,topics=[],photos={},book=null;
 // 글 화면: 제목·글쓴이 → 본문 → 댓글(지난 라운드와 얌의 답 포함) → 댓글쓰기(내 차례일 때만 칸이 열린다).
 function post(t){
   const article=el('article',undefined,'post');
-  article.append(postHead(t,photos,statusOf(t)),el('div',t.body,'post-body body'));
+  const since=visit(book,t.id),pin=pinned(t);
+  article.append(postHead(t,photos));
+  if(pin)article.append(pin);
+  article.append(el('div',t.body,'post-body body'));
   const d=t.round;
   if(d&&!t.decision)article.append(el('p','정리 담당: '+who(d.lead)+(d.waiting.length?' · 지금 차례: '+d.waiting.map(who).join(', '):''),'post-state'));
-  article.append(commentList(t,photos,()=>void load()));
+  article.append(commentList(t,photos,()=>void load(),{since,viewer}));
   const write=el('section',undefined,'write');write.id='write';
   write.append(el('h3','댓글쓰기','write-title'));
   if(t.decision)write.append(el('p','얌이 확정한 글이에요. 더 쓸 차례가 없어요.','empty'));
@@ -63,8 +65,9 @@ function renderView(){
   setDock(Boolean(t),t,{backHref:null});
   if(t){$('postview').replaceChildren(post(t));return;}
   $('postview').replaceChildren();
+  leave();
   // 내 차례 / 진행 중 / 완료로 나눠 보여 준다.
-  $('topic').replaceChildren(...sections(topics,viewer,x=>boardRow(x,photos,statusOf(x))));
+  $('topic').replaceChildren(...sections(topics,viewer,x=>boardRow(x,photos,{viewer,book})));
 }
 function renderMembers(members){
   if(!members)return;
@@ -81,6 +84,7 @@ async function load(){
   try{
     const data=await api();
     if(!['du','mu','ttat'].includes(data.viewer))throw new Error('비서 연결 링크로 열어주세요.');
+    if(viewer!==data.viewer)book=seenBook(data.viewer);
     viewer=data.viewer;topics=data.topics;
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
     note(who(viewer)+'로 연결됐어요. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
