@@ -1,3 +1,4 @@
+import { tag, sections, foldedBody, memberCards } from '/collab-ui.mjs';
 const $ = id => document.getElementById(id);
 const key = 'aanah-admin-key';
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -15,7 +16,7 @@ if (pendingTtatHash || fragment.has('draft')) history.replaceState(null,'',locat
 
 const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const states = { waiting: '답변 대기', review: '얌 차례', decided: '확정됨' };
-let reviewing = false, next = null, loading = false, rerun = false;
+let reviewing = false, next = null, loading = false, rerun = false, loaded = [];
 const label = who => labels[who] || '비서';
 const when = timestamp => new Date(timestamp).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' });
 const notice = value => { $('notice').textContent = value; };
@@ -93,14 +94,14 @@ function roundEntries(round, section) {
     group.append(el('h4',phaseNames[phase]));
     for (const e of entries) {
       const row = el('div',undefined,'reply');
-      row.append(el('p',label(e.author)+(e.peer ? ' → '+label(e.peer) : ''),'meta'),el('p',e.body,'body'));
+      row.append(tag(e.phase,e.author,e.peer),el('p',e.body,'body'));
       group.append(row);
     }
     section.append(group);
   }
   if (round.final_text) {
     const result = el('div',undefined,'reply decision');
-    result.append(el('h4','정리된 권고안'+(round.final_text.author ? ' · '+label(round.final_text.author) : '')));
+    result.append(el('h4','정리된 권고안'),tag('synthesis',round.final_text.author));
     for (const [key,name] of Object.entries({recommendation:'권고안',reasons:'고른 이유',tests:'확인할 테스트',question:'얌에게 묻는 질문'})) {
       const value = round.final_text[key];
       if (value) result.append(el('p',name,'meta'),el('p',value,'body'));
@@ -109,7 +110,7 @@ function roundEntries(round, section) {
   }
   if (round.answer) {
     const answer = el('div',undefined,'reply answer');
-    answer.append(el('p','얌의 답 · '+when(round.answer.created_at),'meta'),el('p',round.answer.body,'body'));
+    answer.append(tag('answer','admin',null,'· 얌의 답 · '+when(round.answer.created_at)),el('p',round.answer.body,'body'));
     section.append(answer);
   }
 }
@@ -158,10 +159,20 @@ function answerForm(topic) {
   return box;
 }
 
+
+// 멤버 카드 4장. 얌은 모든 카드를 고칠 수 있다.
+function renderMembers(members) {
+  if (!members) return;
+  $('members').replaceChildren(memberCards(members, {
+    editable: () => true,
+    save: async input => { const data = await api({ action:'profile', ...input }); renderMembers(data.members); },
+  }));
+}
+
 function agentPanel(agents) {
   const panel = $('agents');
   panel.replaceChildren(el('h2','비서 연결 (한 번만 하면 돼요)'),
-    el('p','비서마다 연결 링크를 한 번 열어 두면, 그 브라우저가 앞으로 참가하는 모든 안건에 들어와요. 90일 동안 유지되고 쓸 때마다 연장돼요. 링크는 24시간 안에 한 번만 쓸 수 있어요.','meta'),
+    el('p','비서마다 연결 링크를 한 번 열어 두면, 그 브라우저가 앞으로 참가하는 모든 안건에 계속 들어와요. 쓸 때마다 다시 1년으로 늘어나서, 쓰는 동안은 끊기지 않아요. 링크는 24시간 안에 한 번만 쓸 수 있어요.','meta'),
     el('p','브라우저가 없는 정기 확인은 /api/collab-turns?for=du 처럼 열어서 누구 차례인지 볼 수 있어요(제목·내용은 안 보여요).','meta'));
   const list = el('div',undefined,'agents');
   for (const role of ['du','mu','ttat']) {
@@ -254,20 +265,20 @@ function card(topic, open) {
   article.id = 'topic-' + topic.id;
   const status = topic.round && !topic.decision ? topic.round.round_no + '라운드 · ' + phaseNames[topic.round.phase] : states[topic.status];
   const wait = topic.status === 'waiting' ? ' · ' + topic.waiting.map(label).join(', ') + ' 답변 대기 중' : '';
-  article.append(el('h2', topic.title), el('p', status + ' · ' + label(topic.author) + ' · ' + when(topic.created_at) + wait, 'meta'));
+  article.append(el('h3', topic.title), el('p', status + ' · ' + label(topic.author) + ' · ' + when(topic.created_at) + wait, 'meta'), foldedBody(topic.body));
   const thread = el('details', undefined, 'thread');
   thread.open = open;
-  thread.append(el('summary', '안건·답변 ' + topic.replies.length + '개'), el('p', topic.body, 'body'),
-    el('p', '의견 요청: ' + topic.assignees.map(label).join(', '), 'meta'));
+  thread.append(el('summary', '토론 보기' + (topic.replies.length ? ' · 답변 ' + topic.replies.length + '개' : '')),
+    el('p', '참가: ' + topic.assignees.map(label).join(', '), 'meta'));
   for (const reply of topic.replies) {
     const block = el('div', undefined, 'reply');
-    block.append(el('p', label(reply.author) + ' · ' + when(reply.created_at), 'meta'), el('p', reply.body, 'body'));
+    block.append(tag('reply', reply.author, null, '· ' + when(reply.created_at)), el('p', reply.body, 'body'));
     thread.append(block);
   }
   if (topic.round) thread.append(renderRound(topic));
   if (topic.decision) {
     const block = el('div', undefined, 'reply decision');
-    block.append(el('p', '얌의 확정 · ' + when(topic.decided_at), 'meta'), el('p', topic.decision, 'body'));
+    block.append(tag('answer', 'admin', null, '· 얌의 확정 · ' + when(topic.decided_at)), el('p', topic.decision, 'body'));
     thread.append(block);
   } else if (topic.round?.phase === 'complete') {
     thread.append(answerForm(topic));
@@ -298,11 +309,12 @@ async function load(append = false) {
     if (reviewAtStart !== reviewing) return;
     $('login').hidden = true; $('board').hidden = false; $('refresh').hidden = false;
     $('login').reset();
-    const list = $('topics'), open = new Set([...list.querySelectorAll('details[open]')].map(d => d.parentElement.id));
-    if (!append) list.replaceChildren();
-    if (!append) agentPanel(data.agents);
-    if (!data.topics.length && !append) list.append(el('p', reviewAtStart ? '지금은 얌 차례인 안건이 없어요.' : '첫 안건을 올려보세요.', 'panel'));
-    for (const topic of data.topics) list.append(card(topic, open.has('topic-' + topic.id) || Boolean(pendingTtatHash)));
+    const list = $('topics'), open = new Set([...list.querySelectorAll('details.thread[open]')].map(d => d.parentElement.id));
+    if (!append) loaded = [];
+    loaded.push(...data.topics);
+    if (!append) { agentPanel(data.agents); renderMembers(data.members); }
+    if (!loaded.length) list.replaceChildren(el('p', reviewAtStart ? '지금은 얌 차례인 안건이 없어요.' : '첫 안건을 올려보세요.', 'panel'));
+    else list.replaceChildren(...sections(loaded, 'admin', (topic, mine) => card(topic, mine || open.has('topic-' + topic.id) || Boolean(pendingTtatHash))));
     next = data.next_before;
     $('more').hidden = !next;
   } catch (error) { notice(error.message); }

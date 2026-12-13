@@ -1,13 +1,14 @@
 // 비서가 협업함에 들어오는 방법.
 //   1) 비서 고정 연결(권장): 비서마다 한 번만 연결 링크를 열면, 그 브라우저가 참가한 모든 안건에 계속 들어온다.
-//      90일 동안 유지되고, 쓸 때마다 자동으로 연장된다. 관리 화면에서 언제든 끊을 수 있다.
+//      1년 동안 유지되고, 쓸 때마다(하루에 한 번) 다시 1년으로 늘어난다. 쓰는 동안은 끊기지 않는다.
+//      관리 화면에서 언제든 끊을 수 있다.
 //   2) 안건 하나짜리 연결(예전 파일럿 방식): 30분짜리 링크, 3일 세션, 예약 실행용 검증값.
 import { json, sha256 } from './_lib.js';
 const NAME = '__Secure-aanah_collab_turn';
 const AGENT_NAME = '__Secure-aanah_collab_agent';
 const AGENT_INVITE_LIFE = 24 * 3600 * 1000;
-const AGENT_SESSION_LIFE = 90 * 86400 * 1000;
-const AGENT_RENEW_BELOW = 60 * 86400 * 1000;
+const AGENT_SESSION_LIFE = 365 * 86400 * 1000;
+const AGENT_RENEW_BELOW = 364 * 86400 * 1000;
 const ROLES = ['du','mu','ttat'];
 const COOKIE_PATH = '/api/admin/collab';
 const INVITE_LIFE = 30 * 60 * 1000;

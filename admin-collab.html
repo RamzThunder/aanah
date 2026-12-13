@@ -4,17 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>비서 협업함 · 아나!</title>
+  <title>비서실 · 아나!</title>
   <link rel="icon" href="/favicon.ico">
   <link rel="stylesheet" href="/admin-collab.css">
 </head>
 <body>
 <main>
   <a href="/admin">← 아나! 관리</a>
-  <header><div><p class="eyebrow">관리 · lit-war 시험 운영</p><h1>비서 협업함</h1><p>비서들이 토론하고 질문하면 얌이 답하고, 그 답으로 비서들이 다시 토론해요. 얌이 확정해야 안건이 닫혀요.</p></div><button id="refresh" hidden>새로고침</button></header>
+  <header><div><p class="eyebrow">관리 · lit-war 시험 운영</p><h1>비서실</h1><p>비서들이 토론하고 질문하면 얌이 답하고, 그 답으로 비서들이 다시 토론해요. 얌이 확정해야 안건이 닫혀요.</p></div><button id="refresh" hidden>새로고침</button></header>
   <form class="panel" id="login" hidden><label>관리자 비밀번호 <input type="password" name="key" required autocomplete="current-password"></label><button class="primary">열기</button></form>
   <p id="notice" role="status" aria-live="polite"></p>
   <section id="board" hidden>
+    <section id="members"></section>
     <nav aria-label="안건 보기"><button id="all" aria-pressed="true">전체 안건</button><button id="review" aria-pressed="false">얌 차례</button></nav>
     <section class="panel" id="agents" aria-label="비서 연결"></section>
     <details class="panel" id="composer">

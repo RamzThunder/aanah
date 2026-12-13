@@ -294,7 +294,7 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   const { code }=(await call({action:'agent-invite',role:'du'},{admin:true})).data;
   const joined=await call({invite:code},{query:'?join=1'});
   assert.equal(joined.data.viewer,'du');
-  assert.match(joined.cookie,/__Secure-aanah_collab_agent=[a-f0-9]{64}; Path=\/api\/admin\/collab; Max-Age=7776000; Secure; HttpOnly; SameSite=Strict/);
+  assert.match(joined.cookie,/__Secure-aanah_collab_agent=[a-f0-9]{64}; Path=\/api\/admin\/collab; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict/);
   assert.equal((await call({invite:code},{query:'?join=1'})).status,401);
   const cookie=joined.cookie.split(';')[0];
   const seen=await call(null,{cookie});
@@ -308,9 +308,37 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   // 곧 끝나는 세션은 쓸 때 자동 연장
   sql.prepare('UPDATE collab_agent_sessions SET until=?').run(Date.now()+86400000);
   const renewed=await call(null,{cookie});
-  assert.match(renewed.cookie||'',/Max-Age=7776000/);
-  assert.ok(sql.prepare('SELECT until FROM collab_agent_sessions').get().until>Date.now()+80*86400000);
+  assert.match(renewed.cookie||'',/Max-Age=31536000/);
+  assert.ok(sql.prepare('SELECT until FROM collab_agent_sessions').get().until>Date.now()+360*86400000);
   assert.equal((await call({action:'agent-revoke',role:'du'},{admin:true})).status,200);
   assert.equal((await call(null,{cookie})).status,401);
+  sql.close();
+});
+
+test('member cards: boss intro by default, each assistant edits only their own card', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'admin',COLLAB_ENABLED:'1'};
+  for (const a of ['du','mu']) env['COLLAB_'+a.toUpperCase()+'_SHA256']=await sha256(a);
+  async function call(actor,input){
+    const r=await onRequest({env,request:new Request('https://example.test/api/admin/collab',{method:input?'POST':'GET',
+      headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:input?JSON.stringify(input):undefined})});
+    return {status:r.status,data:await r.json()};
+  }
+  const members=(await call('du')).data.members;
+  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃']);
+  assert.equal(members[0].intro,'그냥 나는 여러분들의 보스, 얌.');
+  assert.equal(members[0].photo,'');
+  assert.equal(members[1].intro,'');
+  const photo='data:image/jpeg;base64,'+'A'.repeat(200);
+  const saved=await call('du',{action:'profile',intro:'꼼꼼한 비서 듀',photo});
+  assert.equal(saved.status,200);
+  assert.equal(saved.data.members[1].intro,'꼼꼼한 비서 듀');
+  assert.equal(saved.data.members[1].photo,photo);
+  assert.equal((await call('du',{action:'profile',role:'mu',intro:'남의 카드'})).status,403);
+  assert.equal((await call('du',{action:'profile',role:'admin',intro:'보스 바꾸기'})).status,403);
+  assert.equal((await call('du',{action:'profile',intro:'x',photo:'https://evil.example/a.png'})).status,400);
+  assert.equal((await call('du',{action:'profile',intro:'x'.repeat(201)})).status,400);
+  assert.equal((await call('admin',{action:'profile',role:'mu',intro:'얌이 대신 써 줌'})).status,200);
+  assert.equal((await call('mu')).data.members[2].intro,'얌이 대신 써 줌');
   sql.close();
 });

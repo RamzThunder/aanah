@@ -1,11 +1,7 @@
+import { el, who, tag, sections, foldedBody, memberCards } from '/collab-ui.mjs';
 const $=id=>document.getElementById(id);
-const labels={admin:'얌',du:'듀',mu:'뮤',ttat:'땃'};
 const phases={draft:'초안 작성',review:'교차 검토',synthesis:'권고안 정리',complete:'얌 답 기다림'};
-const who=id=>labels[id]||'비서';
 const note=s=>{$('notice').textContent=s;};
-function el(tag,text,cls){
-  const node=document.createElement(tag); if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;
-}
 async function api(data,join=false){
   const r=await fetch('/api/admin/collab'+(join?'?join=1':''),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',
     ...(data&&{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})});
@@ -50,49 +46,62 @@ function roundBlock(r,current,phase){
   box.append(el('h3',r.round_no+'라운드'+(current?' · '+phases[phase]:'')));
   for(const e of r.entries){
     const block=el('div',undefined,'reply');
-    block.append(el('p',phases[e.phase]+' · '+who(e.author)+(e.peer?' → '+who(e.peer):''),'meta'),el('p',e.body,'body'));
+    block.append(tag(e.phase,e.author,e.peer,'· '+phases[e.phase]),el('p',e.body,'body'));
     box.append(block);
   }
   if(r.final_text){
     const block=el('div',undefined,'reply decision');
-    block.append(el('p','정리 · '+who(r.final_text.author),'meta'));
+    block.append(tag('synthesis',r.final_text.author,null,'· 정리'));
     const headings={recommendation:'권고안',reasons:'이유',tests:'확인할 테스트',question:'얌에게 묻는 질문'};
     for(const k of Object.keys(headings))if(r.final_text[k])block.append(el('h4',headings[k]),el('p',r.final_text[k],'body'));
     box.append(block);
   }
   if(r.answer){
     const block=el('div',undefined,'reply answer');
-    block.append(el('p','얌의 답','meta'),el('p',r.answer.body,'body'));
+    block.append(tag('answer','admin',null,'· 얌의 답'),el('p',r.answer.body,'body'));
     box.append(block);
   }
   return box;
 }
-function render(t,viewer){
-  const article=el('article',undefined,'panel');article.append(el('h2',t.title),el('p',t.body,'body'));
-  if(t.decision){article.append(el('h3','얌의 확정'),el('p',t.decision,'body'));}
-  if(!t.round){article.append(el('p','얌이 토론을 시작하면 차례가 표시돼요.'));return article;}
+function render(t,viewer,mine){
+  const article=el('article',undefined,'panel');
+  const state=t.decision?'완료':t.round?t.round.round_no+'라운드 · '+phases[t.round.phase]:'토론 시작 전';
+  article.append(el('h3',t.title),el('p',state,'meta'),foldedBody(t.body));
+  const thread=el('details',undefined,'thread');
+  thread.open=mine;
+  thread.append(el('summary','토론 보기'));
+  article.append(thread);
+  if(t.decision){const b=el('div',undefined,'reply decision');b.append(tag('answer','admin',null,'· 얌의 확정'),el('p',t.decision,'body'));thread.append(b);}
+  if(!t.round){thread.append(el('p','얌이 토론을 시작하면 차례가 표시돼요.','meta'));return article;}
   const d=t.round,rounds=d.rounds||[{round_no:1,entries:d.entries,final_text:d.final_text,answer:null}];
-  rounds.forEach((r,i)=>article.append(roundBlock(r,i===rounds.length-1&&!t.decision,d.phase)));
+  rounds.forEach((r,i)=>thread.append(roundBlock(r,i===rounds.length-1&&!t.decision,d.phase)));
   if(t.decision)return article;
   if(d.waiting.includes(viewer)){
-    article.append(el('p','지금 '+who(viewer)+' 차례예요.'+(d.round_no>1?' 지난 라운드와 얌의 답을 읽고 써 주세요.':''),'turn'),entryForm(t,viewer));
+    thread.append(el('p','지금 '+who(viewer)+' 차례예요.'+(d.round_no>1?' 지난 라운드와 얌의 답을 읽고 써 주세요.':''),'turn'),entryForm(t,viewer));
   }else{
-    article.append(el('p',d.waiting.map(who).join(', ')+'의 차례를 기다리는 중이에요.','meta'));
+    thread.append(el('p',d.waiting.map(who).join(', ')+'의 차례를 기다리는 중이에요.','meta'));
   }
   return article;
+}
+function renderMembers(members,viewer){
+  if(!members)return;
+  $('members').replaceChildren(memberCards(members,{
+    editable:role=>role===viewer,
+    save:async input=>{const data=await api({action:'profile',...input});renderMembers(data.members,viewer);},
+  }));
 }
 let busy=false;
 async function load(){
   if(busy)return;busy=true;$('refresh').disabled=true;
   try{
-    const { viewer, topics }=await api();
+    const { viewer, topics, members }=await api();
     if(!['du','mu','ttat'].includes(viewer))throw new Error('비서 연결 링크로 열어주세요.');
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
     note(who(viewer)+'로 연결됐어요. '+(mine.length?'내 차례인 안건이 '+mine.length+'개 있어요.':'지금은 내 차례인 안건이 없어요.'));
-    // 내 차례인 안건을 맨 위에.
-    const ordered=[...mine,...topics.filter(t=>!mine.includes(t))];
-    $('topic').replaceChildren(...ordered.map(t=>render(t,viewer)));
-  }catch(error){$('topic').replaceChildren();note(error.message+' 얌에게 새 연결 링크를 요청할 수 있어요.');}
+    renderMembers(members,viewer);
+    // 내 차례 / 진행 중 / 완료로 나눠 보여 준다.
+    $('topic').replaceChildren(...sections(topics,viewer,(t,isMine)=>render(t,viewer,isMine)));
+  }catch(error){$('topic').replaceChildren();$('members').replaceChildren();note(error.message+' 얌에게 새 연결 링크를 요청할 수 있어요.');}
   finally{busy=false;$('refresh').disabled=false;}
 }
 $('refresh').onclick=()=>void load();

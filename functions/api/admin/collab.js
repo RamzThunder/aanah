@@ -1,6 +1,7 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
 import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
+import { loadMembers, memberSchema, saveMember } from '../_collab-members.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
@@ -10,6 +11,7 @@ const schema = [
   "CREATE INDEX IF NOT EXISTS collab_replies_topic ON collab_replies(topic_id,id)",
   ...roundSchema,
   ...accessSchema,
+  ...memberSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -131,7 +133,7 @@ async function handle(context) {
         return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : waiting, replies: thread, round,
           status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round || waiting.length ? 'waiting' : 'review' };
       });
-      const body = { viewer, topics, next_before: results.length > shown.length ? shown.at(-1).id : null };
+      const body = { viewer, topics, members: await loadMembers(DB), next_before: results.length > shown.length ? shown.at(-1).id : null };
       if (viewer === 'admin') body.agents = await agentSummary(DB);
       return ok(body);
     }
@@ -140,6 +142,11 @@ async function handle(context) {
     if (!input) return fail('올바른 JSON을 보내주세요.');
     const { action, id, request_id } = input;
     const at = Date.now();
+    // 멤버 카드는 자기 것만 고칠 수 있다(얌은 전부).
+    if (action === 'profile') {
+      if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 카드를 고칠 수 있어요.',403);
+      return await saveMember(DB,viewer,input,at);
+    }
     if (roleScope && ((roleScope.topic_id && Number(roleScope.topic_id)!==id) || !['round-entry','synthesize'].includes(action))) {
       return fail('연결된 안건의 본인 차례에만 답할 수 있어요.',403);
     }
