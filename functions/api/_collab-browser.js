@@ -77,7 +77,7 @@ export async function redeemBrowser(DB, input, now=Date.now()) {
   } catch { return fail('연결을 완료하지 못했어요.',503); }
   let redeemed;
   try {
-    redeemed=await DB.prepare("UPDATE collab_browser_keys SET invite_hash=NULL, invite_until=NULL, session_hash=?, session_until=? WHERE invite_hash=? AND invite_until>? AND EXISTS (SELECT 1 FROM collab_topics t WHERE t.id=topic_id AND t.decision IS NULL) RETURNING role,topic_id").bind(hash,now+SESSION_LIFE,inviteHash,now).first();
+    redeemed=await DB.prepare("UPDATE collab_browser_keys SET invite_hash=NULL, invite_until=NULL, session_hash=?, session_until=? WHERE invite_hash=? AND invite_until>? AND EXISTS (SELECT 1 FROM collab_topics t WHERE t.id=topic_id AND t.decision IS NULL) AND NOT EXISTS (SELECT 1 FROM collab_trash x WHERE x.topic_id=collab_browser_keys.topic_id) RETURNING role,topic_id").bind(hash,now+SESSION_LIFE,inviteHash,now).first();
   } catch { return fail('연결을 완료하지 못했어요.',503); }
   if(!redeemed) return fail('이 연결 링크는 끝났거나 이미 사용됐어요.',401);
   const res=json({viewer:redeemed.role});

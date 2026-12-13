@@ -2,6 +2,7 @@ import { isAdmin, json, sha256 } from '../_lib.js';
 import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
 import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
+import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 
 const AGENTS = ['du', 'mu', 'ttat'];
 const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
@@ -12,6 +13,7 @@ const schema = [
   ...roundSchema,
   ...accessSchema,
   ...memberSchema,
+  ...trashSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -76,6 +78,7 @@ async function handle(context) {
   if (request.method === 'POST' && url.searchParams.get('join') === '1') {
     if (origin !== url.origin) return fail('게시판에서 직접 연결해주세요.',403);
     if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
+    try { await ready(DB); } catch { return fail('연결을 완료하지 못했어요.',503); }
     return await redeemBrowser(DB,await readInput(request));
   }
   const auth = await actor(request,env);
@@ -95,10 +98,11 @@ async function handle(context) {
       const query = new URL(request.url).searchParams;
       const mine = query.get('mine') === '1';
       const bindings = [];
-      let where = '';
+      // 휴지통에 있는 글은 누구의 목록에도 나오지 않는다(얌은 메뉴의 휴지통에서 본다).
+      let where = 'WHERE ' + notTrashed('t');
       if (mine) {
         const match = mineFilter(viewer);
-        where = 'WHERE ' + match.sql;
+        where += ' AND ' + match.sql;
         bindings.push(...match.args);
       }
       if (roleScope?.topic_id) {
@@ -135,7 +139,7 @@ async function handle(context) {
           status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round ? 'waiting' : 'ready' };
       });
       const body = { viewer, topics, members: await loadMembers(DB), next_before: results.length > shown.length ? shown.at(-1).id : null };
-      if (viewer === 'admin') body.agents = await agentSummary(DB);
+      if (viewer === 'admin') { body.agents = await agentSummary(DB); body.trash = await loadTrash(DB); }
       return ok(body);
     }
 
@@ -155,9 +159,15 @@ async function handle(context) {
       if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
       return await manageAgent(DB,input,at);
     }
+    if (['trash','restore','purge'].includes(action)) {
+      if (viewer !== 'admin') return fail('글은 얌만 지울 수 있어요.',403);
+      if (!validId(id)) return fail('잘못된 안건 번호예요.');
+      return await trashWrite(DB,action,id,at);
+    }
     if (['invite-browser','revoke-browser','register-runner'].includes(action)) {
       if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
       if (!validId(id)) return fail('잘못된 안건 번호예요.');
+      if (action !== 'revoke-browser' && await isTrashed(DB,id)) return fail('휴지통에 있는 글이에요. 되살린 뒤에 연결해 주세요.',409);
       return await manageBrowser(DB,input,at);
     }
 
@@ -173,6 +183,8 @@ async function handle(context) {
       return ok({ id: topic.id }, 201);
     }
     if (!validId(id)) return fail('잘못된 안건 번호예요.');
+    // 휴지통에 있는 글에는 아무도 쓸 수 없다.
+    if (await isTrashed(DB,id)) return fail('휴지통에 있는 글이에요. 되살린 뒤에 쓸 수 있어요.',409);
     if (['start-round','round-entry','synthesize','answer'].includes(action)) return await roundWrite(DB,viewer,input,at);
     if (action === 'reply') {
       const body = text(input.body, 3000);

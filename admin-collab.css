@@ -145,3 +145,8 @@ summary{cursor:pointer}
 
 /* 멤버 카드의 마지막 확인 시각 */
 .member .seen{margin:4px 0 0;color:var(--sub);font-size:.84rem}
+
+/* 글 삭제(관리 화면만) */
+.post-tools{display:flex;justify-content:flex-end;padding:4px 20px 10px}
+button.danger{color:var(--red);border-color:var(--red);background:#fff}
+.trash-row strong{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}

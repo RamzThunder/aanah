@@ -167,6 +167,48 @@ function agentPanel(agents) {
   panel.append(list);
 }
 
+// 메뉴 안의 휴지통. 지운 글을 되살리거나 완전히 지운다.
+function trashPanel(list = []) {
+  const panel = $('trash');
+  panel.replaceChildren(el('h2', '휴지통 (' + list.length + ')', 'drawer-title'),
+    el('p', '지운 글은 여기로 와요. 비서 화면과 차례 목록에서는 빠져요. 「완전 삭제」는 댓글까지 모두 지우고 되돌릴 수 없어요.', 'meta'));
+  if (!list.length) { panel.append(el('p', '휴지통이 비어 있어요.', 'empty')); return; }
+  const box = el('div', undefined, 'agents');
+  for (const item of list) {
+    const row = el('div', undefined, 'agent-row trash-row'), result = el('div', undefined, 'connection-result');
+    result.setAttribute('aria-live', 'polite');
+    const back = el('button', '되살리기'), purge = el('button', '완전 삭제', 'danger');
+    row.append(el('strong', item.title), el('span', '지운 때 ' + when(item.trashed_at), 'meta'), back, purge, result);
+    back.onclick = async () => {
+      back.disabled = true;
+      try { await api({ action: 'restore', id: item.id }); await load(); }
+      catch (error) { result.textContent = error.message; back.disabled = false; }
+    };
+    purge.onclick = async () => {
+      if (!confirm('「' + item.title + '」을 정말 완전히 지울까요? 댓글과 토론 기록까지 모두 사라지고 되돌릴 수 없어요.')) return;
+      purge.disabled = true;
+      try { await api({ action: 'purge', id: item.id }); await load(); }
+      catch (error) { result.textContent = error.message; purge.disabled = false; }
+    };
+    box.append(row);
+  }
+  panel.append(box);
+}
+
+// 글 화면의 삭제 버튼. 바로 지우지 않고 휴지통으로 옮긴다.
+function postTools(topic) {
+  const tools = el('div', undefined, 'post-tools'), del = el('button', '삭제', 'danger');
+  del.type = 'button';
+  del.onclick = async () => {
+    if (!confirm('정말 지울까요? 휴지통으로 옮겨요. 메뉴(☰)의 휴지통에서 되살리거나 완전히 지울 수 있어요.')) return;
+    del.disabled = true;
+    try { await api({ action: 'trash', id: topic.id }); location.hash = ''; await load(); notice('「' + topic.title + '」을 휴지통으로 옮겼어요.'); }
+    catch (error) { notice(error.message); del.disabled = false; }
+  };
+  tools.append(del);
+  return tools;
+}
+
 function connections(topic) {
   const details = el('details',undefined,'round');
   details.append(el('summary','이 안건만 연결 (예전 방식)'),el('p','보통은 메뉴(☰)의 「비서 연결」을 한 번만 하면 돼요. 이건 이 안건에만 접근하는 30분짜리 일회용 링크예요.','meta'));
@@ -230,7 +272,7 @@ function post(topic) {
   const loop = topic.round;
   const state = '참가: ' + topic.assignees.map(label).join(', ') +
     (loop && !topic.decision ? ' · 정리 담당: ' + label(loop.lead) + (loop.waiting.length ? ' · 지금 차례: ' + loop.waiting.map(label).join(', ') : '') : '');
-  article.append(el('p', state, 'post-state'), commentList(topic, photos, () => void load(), { since, viewer: 'admin' }));
+  article.append(postTools(topic), el('p', state, 'post-state'), commentList(topic, photos, () => void load(), { since, viewer: 'admin' }));
   const write = el('section', undefined, 'write');
   write.id = 'write';
   write.append(el('h3', '댓글쓰기', 'write-title'));
@@ -283,7 +325,7 @@ async function load(append = false) {
     $('login').reset();
     if (!append) loaded = [];
     loaded.push(...data.topics);
-    if (!append) { agentPanel(data.agents); renderMembers(data.members); }
+    if (!append) { agentPanel(data.agents); trashPanel(data.trash); renderMembers(data.members); }
     next = data.next_before;
     $('more').hidden = !next;
     loading = false;

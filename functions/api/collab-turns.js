@@ -2,8 +2,9 @@
 // 로그인·스크립트 없이 읽을 수 있게 만든 읽기 전용 JSON이다. 브라우저가 없는 정기 확인(예: 듀의 매시 확인)도 이 주소만 보면
 // 자기 차례인지 알 수 있다. 안건 제목이나 글 내용은 넣지 않고 번호·라운드·단계·기다리는 사람만 알려 준다.
 // 실제로 글을 쓰려면 고정 연결된 브라우저로 /collab-inbox 에 들어가야 한다.
-// 끄려면 Cloudflare 환경 변수 COLLAB_PUBLIC_TURNS=0 을 넣는다.
+// 휴지통에 있는 글은 빠진다. 끄려면 Cloudflare 환경 변수 COLLAB_PUBLIC_TURNS=0 을 넣는다.
 import { json } from './_lib.js';
+import { trashSchema } from './_collab-trash.js';
 
 const LABELS = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', complete: '얌 답 기다림' };
@@ -16,10 +17,12 @@ export async function onRequest({ request, env }) {
   const turns = [];
   if (env.DB) {
     try {
+      // 휴지통 표가 아직 없으면 만든다(지운 글을 빼는 데 필요하다).
+      await env.DB.batch(trashSchema.map(sql => env.DB.prepare(sql)));
       const { results } = await env.DB.prepare(
         "SELECT t.id,t.assignees,d.lead,d.round_no,d.phase,d.updated_at," +
         "(SELECT json_group_array(e.author) FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase) AS done " +
-        "FROM collab_topics t LEFT JOIN collab_loops d ON d.topic_id=t.id WHERE t.decision IS NULL ORDER BY t.id DESC LIMIT 50"
+        "FROM collab_topics t LEFT JOIN collab_loops d ON d.topic_id=t.id WHERE t.decision IS NULL AND NOT EXISTS (SELECT 1 FROM collab_trash x WHERE x.topic_id=t.id) ORDER BY t.id DESC LIMIT 50"
       ).all();
       for (const row of results) {
         const assignees = JSON.parse(row.assignees);

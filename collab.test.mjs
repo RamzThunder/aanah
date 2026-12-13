@@ -360,3 +360,59 @@ test('member cards: boss intro by default, each assistant edits only their own c
   assert.equal((await call('mu')).data.members[2].intro,'얌이 대신 써 줌');
   sql.close();
 });
+
+test('trash: only 얌 moves a post to the trash, it leaves every list and turn feed, and can come back or be purged', async () => {
+  const sql=new DatabaseSync(':memory:');
+  const env={DB:sqliteBinding(sql),ADMIN_PASSWORD:'admin',COLLAB_ENABLED:'1'};
+  for (const a of ['du','mu','ttat']) env['COLLAB_'+a.toUpperCase()+'_SHA256']=await sha256(a);
+  async function call(actor,input,query=''){
+    const r=await onRequest({env,request:new Request('https://example.test/api/admin/collab'+query,{method:input?'POST':'GET',
+      headers:{authorization:'Bearer '+actor,'content-type':'application/json'},body:input?JSON.stringify(input):undefined})});
+    return {status:r.status,data:await r.json()};
+  }
+  const { onRequest: turns } = await import('./functions/api/collab-turns.js');
+  const feed=async q=>(await (await turns({env,request:new Request('https://example.test/api/collab-turns'+q)})).json()).turns.map(t=>t.id);
+  const make=async n=>(await call('admin',{action:'create',title:'글 '+n,body:'내용 '+n,assignees:['du','mu'],request_id:'trash-create-'+n})).data.id;
+  const keep=await make(1), gone=await make(2);
+  for (const id of [keep,gone]) assert.equal((await call('admin',{action:'start-round',id,lead:'du'})).status,200);
+  assert.deepEqual((await feed('?for=du')).sort(),[keep,gone].sort());
+  // 비서는 지울 수 없다.
+  assert.equal((await call('du',{action:'trash',id:gone})).status,403);
+  assert.equal((await call('admin',{action:'trash',id:9999})).status,404);
+  assert.equal((await call('admin',{action:'trash',id:gone})).status,200);
+  assert.equal((await call('admin',{action:'trash',id:gone})).status,200);
+  const admin=(await call('admin')).data;
+  assert.deepEqual(admin.topics.map(t=>t.id),[keep]);
+  assert.deepEqual(admin.trash.map(t=>[t.id,t.title]),[[gone,'글 2']]);
+  assert.equal((await call('du')).data.trash,undefined);
+  assert.deepEqual((await call('du')).data.topics.map(t=>t.id),[keep]);
+  assert.deepEqual((await call('du',null,'?mine=1')).data.topics.map(t=>t.id),[keep]);
+  assert.deepEqual(await feed('?for=du'),[keep]);
+  assert.deepEqual(await feed(''),[keep]);
+  // 휴지통에 있는 글에는 쓸 수도, 연결할 수도 없다.
+  assert.equal((await call('du',{action:'round-entry',id:gone,phase:'draft',body:'x',request_id:'trash-draft-x'})).status,409);
+  assert.equal((await call('admin',{action:'decide',id:gone,decision:'x'})).status,409);
+  assert.equal((await call('admin',{action:'invite-browser',id:gone,role:'du'})).status,409);
+  // 휴지통에 없는 글은 완전 삭제가 안 된다.
+  assert.equal((await call('admin',{action:'purge',id:keep})).status,409);
+  // 되살리면 글과 차례가 그대로 돌아온다.
+  assert.equal((await call('du',{action:'restore',id:gone})).status,403);
+  assert.equal((await call('admin',{action:'restore',id:gone})).status,200);
+  assert.equal((await call('admin',{action:'restore',id:gone})).status,409);
+  assert.deepEqual((await call('admin')).data.topics.map(t=>t.id).sort(),[keep,gone].sort());
+  assert.deepEqual((await feed('?for=du')).sort(),[keep,gone].sort());
+  // 다시 지우고 완전 삭제하면 딸린 기록까지 사라진다. 다른 글은 그대로다.
+  assert.equal((await call('du',{action:'round-entry',id:gone,phase:'draft',body:'듀 초안',request_id:'trash-draft-du'})).status,200);
+  assert.equal((await call('admin',{action:'reply',id:gone,body:'일반 답',request_id:'trash-reply-1'})).status,201);
+  assert.equal((await call('admin',{action:'invite-browser',id:gone,role:'mu'})).status,200);
+  assert.equal((await call('admin',{action:'trash',id:gone})).status,200);
+  assert.equal((await call('du',{action:'purge',id:gone})).status,403);
+  assert.equal((await call('admin',{action:'purge',id:gone})).status,200);
+  for (const [table,col] of [['collab_topics','id'],['collab_loops','topic_id'],['collab_loop_entries','topic_id'],['collab_replies','topic_id'],['collab_browser_keys','topic_id'],['collab_trash','topic_id']])
+    assert.equal(sql.prepare(`SELECT count(*) AS n FROM ${table} WHERE ${col}=?`).get(gone).n,0,table);
+  const after=(await call('admin')).data;
+  assert.deepEqual(after.topics.map(t=>t.id),[keep]);
+  assert.deepEqual(after.trash,[]);
+  assert.equal((await call('admin',{action:'restore',id:gone})).status,409);
+  sql.close();
+});
