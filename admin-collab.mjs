@@ -195,6 +195,55 @@ function trashPanel(list = []) {
   panel.append(box);
 }
 
+// 메뉴 안의 「비서실 옮기기」. 다른 사이트(예: 미리보기)에서 내보낸 파일을 이 사이트로 가져온다.
+// 비서 연결은 파일에 들어가지 않으니, 가져온 뒤 「비서 연결」에서 새로 만든다.
+let transferReady = false;
+function transferPanel() {
+  transferReady = true;
+  const panel = $('transfer'), result = el('p', '', 'meta');
+  result.setAttribute('aria-live', 'polite');
+  const out = el('button', '내보내기'), pick = el('button', '가져오기'), file = el('input');
+  file.type = 'file'; file.accept = 'application/json,.json'; file.hidden = true;
+  out.type = pick.type = 'button';
+  const buttons = el('div', undefined, 'transfer-buttons');
+  panel.replaceChildren(el('h2', '비서실 옮기기', 'drawer-title'),
+    el('p', '「내보내기」는 이 사이트의 글, 토론 기록, 댓글, 멤버 카드와 프사, 휴지통을 파일 하나로 받아요. 다른 사이트의 「가져오기」에서 그 파일을 고르면 옮겨져요. 이미 있는 글은 건너뛰고, 비서 연결은 옮겨지지 않아요.', 'meta'),
+    buttons, result, file);
+  buttons.append(out, pick);
+  out.onclick = async () => {
+    out.disabled = true;
+    try {
+      const data = await api(null, '?transfer=1');
+      const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' }).replaceAll('-', '');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+      link.download = '비서실-' + location.hostname + '-' + day + '.json';
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      result.textContent = '글 ' + data.topics.length + '개를 파일로 받았어요.';
+    } catch (error) { result.textContent = error.message; }
+    finally { out.disabled = false; }
+  };
+  pick.onclick = () => file.click();
+  file.onchange = async () => {
+    const chosen = file.files?.[0];
+    file.value = '';
+    if (!chosen) return;
+    let data;
+    try { data = JSON.parse(await chosen.text()); } catch { result.textContent = '비서실 내보내기 파일이 아니에요.'; return; }
+    const count = Array.isArray(data?.topics) ? data.topics.length : 0;
+    if (!confirm('파일의 글 ' + count + '개와 멤버 카드를 이 사이트(' + location.hostname + ')에 넣을까요? 이미 있는 글은 건너뛰고, 비서 연결은 옮겨지지 않아요.')) return;
+    pick.disabled = true;
+    try {
+      const done = await api(data, '?transfer=1');
+      const added = done.added?.topics || 0;
+      result.textContent = '글 ' + added + '개를 새로 넣었어요.' + (count > added ? ' ' + (count - added) + '개는 이미 있어서 건너뛰었어요.' : '') + ' 비서 연결은 「비서 연결」에서 새로 만들어 주세요.';
+      await load();
+    } catch (error) { result.textContent = error.message; }
+    finally { pick.disabled = false; }
+  };
+}
+
 // 글 화면의 삭제 버튼. 바로 지우지 않고 휴지통으로 옮긴다.
 function postTools(topic) {
   const tools = el('div', undefined, 'post-tools'), del = el('button', '삭제', 'danger');
@@ -325,7 +374,7 @@ async function load(append = false) {
     $('login').reset();
     if (!append) loaded = [];
     loaded.push(...data.topics);
-    if (!append) { agentPanel(data.agents); trashPanel(data.trash); renderMembers(data.members); }
+    if (!append) { agentPanel(data.agents); trashPanel(data.trash); renderMembers(data.members); if (!transferReady) transferPanel(); }
     next = data.next_before;
     $('more').hidden = !next;
     loading = false;
