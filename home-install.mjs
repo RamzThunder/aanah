@@ -14,32 +14,57 @@ export function installHelpMode(nav, standalone) {
 }
 
 export function setupHomeInstall(win, doc) {
-  const panel = doc.querySelector('[data-home-install]');
-  if (!panel) return;
-  const button = panel.querySelector('[data-install-action]');
-  const help = [...panel.querySelectorAll('[data-install-help]')];
+  const button = doc.querySelector('[data-home-install]');
+  const hint = doc.querySelector('[data-install-hint]');
+  if (!button || !hint) return;
+  const help = [...hint.querySelectorAll('[data-install-help]')];
   const display = win.matchMedia('(display-mode: standalone)');
+  const mode = () => installHelpMode(win.navigator, display.matches || win.navigator.standalone === true);
   let prompt = null;
+  let busy = false;
+  function showHelp(show) {
+    hint.hidden = !show;
+    button.setAttribute('aria-expanded', String(show));
+  }
   function render() {
-    const mode = installHelpMode(win.navigator, display.matches || win.navigator.standalone === true);
-    panel.hidden = mode === 'hidden';
-    help.forEach(item => { item.hidden = item.dataset.installHelp !== mode; });
-    button.hidden = mode !== 'android' && mode !== 'samsung' || !prompt;
+    const current = mode();
+    button.hidden = current === 'hidden';
+    help.forEach(item => { item.hidden = item.dataset.installHelp !== current; });
+    if (button.hidden) showHelp(false);
   }
   win.addEventListener('beforeinstallprompt', event => {
-    if (!['android','samsung'].includes(installHelpMode(win.navigator, display.matches))) return;
+    if (!['android','samsung'].includes(mode())) return;
     event.preventDefault();
     prompt = event;
-    render();
   });
   button.addEventListener('click', async () => {
+    if (busy || mode() === 'hidden') return;
     const current = prompt;
-    if (!current) return;
     prompt = null;
-    render(); // The manual steps stay available if the browser declines or fails.
-    try { await current.prompt(); } catch { /* Use the browser's menu instead. */ }
+    busy = true;
+    showHelp(false);
+    try {
+      if (current) {
+        await current.prompt();
+      } else if (typeof win.navigator.share === 'function') {
+        // Do not await before calling: request must keep the user's tap activation.
+        await win.navigator.share({ title: '아나!', url: new URL('/',win.location.href).href });
+        if (mode() === 'ios' || mode() === 'other-ios') showHelp(true);
+      } else {
+        showHelp(true);
+      }
+    } catch {
+      // Browser-controlled actions include cancellation; the manual path stays available.
+      showHelp(true);
+    } finally {
+      busy = false;
+    }
   });
-  win.addEventListener('appinstalled', () => { prompt = null; render(); });
+  hint.querySelector('[data-install-dismiss]').addEventListener('click', () => {
+    showHelp(false);
+    button.focus();
+  });
+  win.addEventListener('appinstalled', () => { prompt = null; showHelp(false); render(); });
   display.addEventListener?.('change', render);
   render();
 }

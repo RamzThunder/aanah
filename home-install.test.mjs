@@ -13,30 +13,47 @@ test('picks the mobile browser help and hides help on desktop or when installed'
   assert.equal(installHelpMode({userAgent:'Macintosh'}, false), 'hidden');
   assert.equal(installHelpMode({userAgent:'Android Chrome'}, true), 'hidden');
 });
-test('native install is only offered when available and only runs on click', async () => {
-  let clicks = 0;
+function makeView(userAgent, share) {
   const handlers = {};
-  const button = {addEventListener: (_, fn) => { handlers.click = fn; }};
-  const help = ['android','ios'].map(s => ({dataset:{installHelp:s}}));
-  const panel = {querySelector:() => button,querySelectorAll:() => help};
-  const win = {
-    navigator:{userAgent:'Android Chrome'},
-    matchMedia:()=>({matches:false}),
-    addEventListener:(name,fn)=>{handlers[name]=fn;},
-  };
-  setupHomeInstall(win,{querySelector:()=>panel});
-  assert.equal(panel.hidden,false);
-  assert.deepEqual(help.map(h=>h.hidden),[false,true]);
-  assert.equal(button.hidden,true);
-  let prevented = false;
-  handlers.beforeinstallprompt({preventDefault:()=>{prevented=true;},prompt:async()=>{clicks++;}});
-  assert.equal(prevented,true);
+  const button = { addEventListener:(_, fn)=>{handlers.click=fn;}, setAttribute(){}, focus(){} };
+  const close = {addEventListener:(_,fn)=>{handlers.close=fn;}};
+  const hint = {hidden:true,querySelector:()=>close,querySelectorAll:()=>[]};
+  const win = {navigator:{userAgent,share}, location:{href:'https://example.test/?open=x'}, matchMedia:()=>({matches:false}),
+    addEventListener:(name,fn)=>{handlers[name]=fn;}};
+  setupHomeInstall(win,{querySelector:(q)=>q==='[data-home-install]'?button:hint});
+  return {handlers,button,hint};
+}
+test('top-bar button invokes iPhone native sharing only on tap', async () => {
+  const sent = [];
+  const {handlers,button,hint}=makeView('iPhone Safari', async data=>{sent.push(data);});
   assert.equal(button.hidden,false);
-  assert.equal(clicks,0);
+  assert.equal(hint.hidden,true);
+  assert.equal(sent.length,0);
+  const result=handlers.click();
+  assert.deepEqual(sent,[{title:'아나!',url:'https://example.test/'}]);
+  await result;
+  assert.equal(hint.hidden,false);
+  handlers.close();
+  assert.equal(hint.hidden,true);
+});
+test('Android tap prefers install when it is available; unsupported browsers show steps', async () => {
+  let prompts = 0;
+  const {handlers,hint}=makeView('Android Chrome',async()=>assert.fail('must install instead'));
+  let prevented = false;
+  handlers.beforeinstallprompt({preventDefault:()=>{prevented=true;},prompt:async()=>{prompts++;}});
+  assert.equal(prevented,true);
+  assert.equal(prompts,0);
   await handlers.click();
-  assert.equal(clicks,1);
-  assert.equal(button.hidden,true);
-  assert.equal(help[0].hidden,false);
+  assert.equal(prompts,1);
+  assert.equal(hint.hidden,true);
+  const fallback=makeView('Android Chrome',null);
+  await fallback.handlers.click();
+  assert.equal(fallback.hint.hidden,false);
+});
+test('share cancellation has a browser-menu fallback',async()=>{
+  const {handlers,hint}=makeView('iPhone Safari',async()=>{throw new DOMException('cancelled','AbortError');});
+  await handlers.click();
+  assert.equal(hint.hidden,false);
 });
 test('site manifest resolves to real PNG assets of the declared sizes', () => {
   const entry = new URL('./site.webmanifest',import.meta.url);

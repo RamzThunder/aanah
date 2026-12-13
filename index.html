@@ -24,10 +24,11 @@
     .hero{padding:72px 0 56px;position:relative;overflow:hidden}.hero:before{content:"";position:absolute;left:50%;top:35px;transform:translateX(-50%);width:720px;height:360px;background:radial-gradient(ellipse,#e4f1ff 0%,rgba(228,241,255,.65) 38%,transparent 74%);z-index:-1}.hero-inner{display:flex;flex-direction:column;align-items:center;text-align:center}.eyebrow{font-size:12px;letter-spacing:.04em;border:1px solid #cce2fb;background:#eaf5ff;color:#3876b6;padding:9px 14px;border-radius:30px;font-weight:850}.hero-logo{width:min(220px,60vw);height:auto;display:flex;align-items:center;justify-content:center;margin:16px 0 22px}.hero-logo img{width:100%;height:auto;display:block}.hero h1{font-size:clamp(34px,5.2vw,56px);letter-spacing:-.075em;line-height:1.25;margin:5px 0 14px;font-weight:900;color:#1a3b71}.hero h1 em{font-style:normal;color:#4f91e2}.hero h1 .fyi{color:#8aa1c1;font-weight:700;letter-spacing:-.02em}.hero h1 .fyi em{color:#2f7be0;font-weight:900}.hero p{font-size:16px;line-height:1.8;color:#70829e;margin:0 0 22px}.hero p b{color:#3f6598}
     .stats{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:26px}.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 14px;font-size:13px;font-weight:800;color:#5a7093}.stat b{color:var(--navy);font-size:15px;margin-left:4px}
     .search{display:flex;align-items:center;gap:12px;width:min(560px,100%);height:58px;padding:0 20px;background:white;border:1px solid #cddff4;box-shadow:0 12px 28px rgba(61,112,180,.08);border-radius:16px;color:#8fa6c2;transition:border-color .15s,box-shadow .15s}.search:focus-within{border-color:#72a9ed;box-shadow:0 12px 30px rgba(61,112,180,.13)}.search svg{width:21px;flex-shrink:0}.search input{border:0;outline:0!important;min-width:0;flex:1;color:var(--ink);font-size:15px;background:transparent}.search input::placeholder{color:#9baac0}.kbd{border:1px solid var(--line);background:#f8fbff;border-radius:6px;font-size:11px;padding:4px 7px;color:#9aabc1;letter-spacing:0}
-    .home-install{width:min(390px,100%);margin:14px auto 0;text-align:left;border:1px solid #dbe8f6;border-radius:12px;background:#fff;color:var(--navy);font-size:13px}
-    .home-install summary{padding:11px 13px;font-weight:800;cursor:pointer}.home-install summary:focus-visible{outline:2px solid #2761aa;outline-offset:3px;border-radius:10px}
-    .hero .home-install p{margin:0;padding:0 13px 11px;font-size:13px;line-height:1.6;color:var(--ink)}
-    .home-install button{margin:0 13px 11px;border:1px solid #c7dcf3;border-radius:8px;background:#edf5ff;color:var(--navy);padding:8px 11px;font:inherit;font-weight:800;cursor:pointer}
+    .home-install-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:8px 10px;white-space:nowrap;border:1px solid #d0e2f6;border-radius:11px;background:#f0f7ff;color:#214d89;font:inherit;cursor:pointer}
+    .home-install-button[hidden],.home-install-hint[hidden]{display:none}.home-install-button svg{width:19px;height:19px;flex:none}.home-install-button:focus-visible,.home-install-hint button:focus-visible{outline:2px solid #2761aa;outline-offset:2px}
+    .home-install-hint{padding-top:8px;padding-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;line-height:1.5;color:var(--ink)}
+    .home-install-hint p{margin:0}.home-install-hint button{min-width:42px;min-height:38px;border:0;background:transparent;color:var(--navy);font:inherit;cursor:pointer}
+    @media(max-width:420px){.nav{gap:8px}.links{gap:6px}.home-install-button{width:42px;padding:0}.home-install-button span{display:none}.links .fb{white-space:nowrap}}
     /* catalog */
     .catalog{padding:10px 0 96px}.catalog-top{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:20px;flex-wrap:wrap}.section-kicker{font-size:11px;font-weight:900;letter-spacing:.12em;color:#5c98dc;margin-bottom:8px}.catalog h2{font-size:26px;letter-spacing:-.055em;margin:0;font-weight:900;color:#213f73}.catalog h2 span{color:#76a3d8;margin-left:7px;font-size:19px}.catalog-lead{margin:8px 0 0;color:#8797b0;font-size:13px}
     .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.seg{display:flex;background:#fff;border:1px solid var(--line);border-radius:11px;padding:3px}.seg button{border:0;background:transparent;color:#6c81a0;font-size:12px;font-weight:800;padding:8px 12px;border-radius:8px}.seg button.active{background:#eaf3ff;color:#214d8d}.sort{border:1px solid var(--line);border-radius:10px;background:white;color:#657b9a;font-size:12px;font-weight:700;padding:10px 13px}
@@ -67,7 +68,17 @@
 <body>
   <header class="nav-wrap"><div class="shell nav">
     <a class="brand" href="#top" aria-label="아나 홈"><span class="brand-mark" aria-hidden="true"><img src="assets/logo-mark.png" alt="" width="43" height="40"></span><small>aanah.fyi</small></a>
-    <nav class="links" aria-label="주 메뉴"><a href="#tools">도구 둘러보기</a><a href="#about">아나! 소개</a><a class="github fb" href="/request" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💬</span><span>의견 보내기</span></a><a class="github" href="https://github.com/RamzThunder" target="_blank" rel="noopener noreferrer" aria-label="GitHub 열기"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .9A11.1 11.1 0 0 0 8.5 22.55c.55.1.75-.23.75-.53v-2.1c-3.06.67-3.7-1.3-3.7-1.3-.5-1.26-1.22-1.6-1.22-1.6-1-.68.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.67 2.57 1.18 3.2.9.1-.72.39-1.2.7-1.48-2.45-.28-5.02-1.22-5.02-5.43 0-1.2.43-2.18 1.13-2.95-.11-.28-.49-1.4.1-2.91 0 0 .92-.3 3.05 1.13A10.5 10.5 0 0 1 12 6.95c.94 0 1.88.13 2.76.38 2.12-1.44 3.04-1.13 3.04-1.13.6 1.5.22 2.63.11 2.91.7.77 1.12 1.76 1.12 2.95 0 4.22-2.58 5.14-5.04 5.42.4.35.75 1.04.75 2.1v2.44c0 .3.2.64.76.53A11.1 11.1 0 0 0 12 .9Z"/></svg><span>GitHub</span></a></nav>
+    <nav class="links" aria-label="주 메뉴"><a href="#tools">도구 둘러보기</a><a href="#about">아나! 소개</a><button type="button" class="home-install-button" data-home-install aria-label="홈 화면에 추가 또는 공유" aria-controls="homeInstallHint" aria-expanded="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-2"/></svg><span>홈 화면 추가</span></button><a class="github fb" href="/request" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">💬</span><span>의견 보내기</span></a><a class="github" href="https://github.com/RamzThunder" target="_blank" rel="noopener noreferrer" aria-label="GitHub 열기"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .9A11.1 11.1 0 0 0 8.5 22.55c.55.1.75-.23.75-.53v-2.1c-3.06.67-3.7-1.3-3.7-1.3-.5-1.26-1.22-1.6-1.22-1.6-1-.68.08-.67.08-.67 1.1.08 1.68 1.13 1.68 1.13.98 1.67 2.57 1.18 3.2.9.1-.72.39-1.2.7-1.48-2.45-.28-5.02-1.22-5.02-5.43 0-1.2.43-2.18 1.13-2.95-.11-.28-.49-1.4.1-2.91 0 0 .92-.3 3.05 1.13A10.5 10.5 0 0 1 12 6.95c.94 0 1.88.13 2.76.38 2.12-1.44 3.04-1.13 3.04-1.13.6 1.5.22 2.63.11 2.91.7.77 1.12 1.76 1.12 2.95 0 4.22-2.58 5.14-5.04 5.42.4.35.75 1.04.75 2.1v2.44c0 .3.2.64.76.53A11.1 11.1 0 0 0 12 .9Z"/></svg><span>GitHub</span></a></nav>
+  </div>
+  <div id="homeInstallHint" class="shell home-install-hint" data-install-hint hidden>
+    <div aria-live="polite">
+      <p data-install-help="ios" hidden>공유창에 <b>홈 화면에 추가</b>가 없으면 Safari 주소창의 <b>공유</b> 버튼에서 선택해 주세요.</p>
+      <p data-install-help="other-ios" hidden>이 페이지를 Safari로 연 뒤, 주소창의 <b>공유 → 홈 화면에 추가</b>를 선택해 주세요.</p>
+      <p data-install-help="android" hidden>Chrome <b>⋮ → 설치 및 바로가기 만들기</b>에서 추가해 주세요.</p>
+      <p data-install-help="samsung" hidden>삼성 인터넷 메뉴에서 <b>페이지 추가</b> 또는 <b>홈 화면에 추가</b>를 찾아 주세요.</p>
+      <p data-install-help="in-app" hidden>이 앱 메뉴에서 <b>외부 브라우저로 열기</b>를 선택한 뒤, 그 브라우저에서 홈 화면에 추가해 주세요.</p>
+    </div>
+    <button type="button" data-install-dismiss>닫기</button>
   </div></header>
 
   <main id="top">
@@ -80,15 +91,6 @@
       <label class="search" for="searchInput"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10.7" cy="10.7" r="6.7"/><path d="m16 16 5 5"/></svg><input id="searchInput" type="search" placeholder="채점, 시간표, 빈칸… 필요한 걸 검색해 보세요!" autocomplete="off"/><span class="kbd">/</span></label>
       <!-- 연수용 임시 버튼(OMR 체험): 연수가 끝나면 이 블록과 위 .demo-cta 스타일을 지운다. -->
       <div class="demo-cta"><span class="demo-wrap"><a href="/forClass/omr-grader.html?demo=1">✏️ OMR 서술형 채점 체험해 보기 <span aria-hidden="true">→</span></a><span class="demo-spark" aria-hidden="true">✨</span></span><small>로그인 없이 · 실제 기록에 저장되지 않아요</small></div>
-      <details class="home-install" data-home-install hidden>
-        <summary>홈 화면에 추가</summary>
-        <p data-install-help="ios" hidden>Safari의 <b>공유</b> 버튼을 누르고 <b>홈 화면에 추가</b>를 선택해 주세요.</p>
-        <p data-install-help="other-ios" hidden>이 페이지를 Safari로 연 뒤 <b>공유 → 홈 화면에 추가</b>를 선택해 주세요.</p>
-        <p data-install-help="android" hidden>Chrome 오른쪽 위 <b>⋮</b> → <b>설치 및 바로가기 만들기</b>에서 설치하거나 바로가기를 만들어 주세요.</p>
-        <p data-install-help="samsung" hidden>삼성 인터넷 메뉴에서 <b>페이지 추가</b> 또는 <b>홈 화면에 추가</b>를 찾아 주세요. 메뉴 이름은 버전에 따라 다를 수 있어요.</p>
-        <p data-install-help="in-app" hidden>이 앱의 메뉴에서 <b>외부 브라우저로 열기</b>를 선택한 다음, 브라우저 메뉴에서 홈 화면에 추가해 주세요.</p>
-        <button type="button" data-install-action hidden>아나! 설치하기</button>
-      </details>
     </div></section>
 
     <section class="catalog" id="tools"><div class="shell">
