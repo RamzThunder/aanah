@@ -1,4 +1,4 @@
-import { tag, sections, foldedBody, memberCards } from '/collab-ui.mjs';
+import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, openId, wireChrome, setDock, phaseNames } from '/collab-ui.mjs';
 const $ = id => document.getElementById(id);
 const key = 'aanah-admin-key';
 const fragment = new URLSearchParams(location.hash.slice(1));
@@ -16,7 +16,7 @@ if (pendingTtatHash || fragment.has('draft')) history.replaceState(null,'',locat
 
 const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
 const states = { waiting: '답변 대기', review: '얌 차례', decided: '확정됨' };
-let reviewing = false, next = null, loading = false, rerun = false, loaded = [];
+let reviewing = false, next = null, loading = false, rerun = false, loaded = [], photos = {}, members = [];
 const label = who => labels[who] || '비서';
 const when = timestamp => new Date(timestamp).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' });
 const notice = value => { $('notice').textContent = value; };
@@ -33,7 +33,7 @@ async function api(body, params = '') {
   if (res.status === 401) {
     sessionStorage.removeItem(key);
     $('board').hidden = true;
-    $('refresh').hidden = true;
+    $('dock').hidden = true;
     $('login').hidden = false;
   }
   if (!res.ok) throw new Error(data.error || '협업함에 연결하지 못했어요.');
@@ -66,7 +66,6 @@ function formFor(topic, action, title, buttonText) {
   });
   return form;
 }
-const phaseNames = { draft: '초안 작성', review: '교차 검토', synthesis: '권고안 정리', complete: '얌 답 기다림' };
 
 function startForm(topic) {
   const form = el('form'), field = el('label','정리 담당'), select = el('select'), btn = el('button','토론 시작','primary');
@@ -84,52 +83,6 @@ function startForm(topic) {
     finally { btn.disabled = false; }
   };
   return form;
-}
-
-function roundEntries(round, section) {
-  for (const phase of ['draft','review']) {
-    const entries = round.entries.filter(e=>e.phase===phase);
-    if (!entries.length) continue;
-    const group = el('div');
-    group.append(el('h4',phaseNames[phase]));
-    for (const e of entries) {
-      const row = el('div',undefined,'reply');
-      row.append(tag(e.phase,e.author,e.peer),el('p',e.body,'body'));
-      group.append(row);
-    }
-    section.append(group);
-  }
-  if (round.final_text) {
-    const result = el('div',undefined,'reply decision');
-    result.append(el('h4','정리된 권고안'),tag('synthesis',round.final_text.author));
-    for (const [key,name] of Object.entries({recommendation:'권고안',reasons:'고른 이유',tests:'확인할 테스트',question:'얌에게 묻는 질문'})) {
-      const value = round.final_text[key];
-      if (value) result.append(el('p',name,'meta'),el('p',value,'body'));
-    }
-    section.append(result);
-  }
-  if (round.answer) {
-    const answer = el('div',undefined,'reply answer');
-    answer.append(tag('answer','admin',null,'· 얌의 답 · '+when(round.answer.created_at)),el('p',round.answer.body,'body'));
-    section.append(answer);
-  }
-}
-
-// 라운드마다 접을 수 있게 보여 준다. 지난 라운드는 접어 두고 지금 라운드만 펼친다.
-function renderRound(topic) {
-  const loop = topic.round, wrap = el('div');
-  const rounds = loop.rounds || [{ round_no:1, entries:loop.entries, final_text:loop.final_text, answer:null }];
-  for (const r of rounds) {
-    const current = r.round_no === loop.round_no && !topic.decision;
-    const section = el('details',undefined,'round');
-    section.open = current;
-    section.setAttribute('aria-label',r.round_no+'라운드');
-    section.append(el('summary',r.round_no+'라운드'+(current ? ' · '+phaseNames[loop.phase] : ' · 끝남')));
-    if (current) section.append(el('p','정리 담당: ' + label(loop.lead) + (loop.waiting.length ? ' · 현재 차례: '+loop.waiting.map(label).join(', ') : ''),'meta'));
-    roundEntries(r, section);
-    wrap.append(section);
-  }
-  return wrap;
 }
 
 // 얌 차례: 비서들이 물은 질문에 답하면 다음 라운드가 열리고, 확정하면 안건이 닫힌다.
@@ -160,18 +113,20 @@ function answerForm(topic) {
 }
 
 
-// 멤버 카드 4장. 얌은 모든 카드를 고칠 수 있다.
-function renderMembers(members) {
-  if (!members) return;
-  $('members').replaceChildren(memberCards(members, {
+// 멤버 카드 4장(메뉴 안)과 목록 맨 위 프사 줄. 얌은 모든 카드를 고칠 수 있다.
+function renderMembers(list) {
+  if (!list) return;
+  members = list; photos = photoMap(list);
+  $('members').replaceChildren(memberCards(list, {
     editable: () => true,
-    save: async input => { const data = await api({ action:'profile', ...input }); renderMembers(data.members); },
+    save: async input => { const data = await api({ action:'profile', ...input }); renderMembers(data.members); renderView(); },
   }));
+  $('strip').replaceChildren(memberStrip(list, () => chrome.setDrawer(true)));
 }
 
 function agentPanel(agents) {
   const panel = $('agents');
-  panel.replaceChildren(el('h2','비서 연결 (한 번만 하면 돼요)'),
+  panel.replaceChildren(el('h2','비서 연결 (한 번만 하면 돼요)','drawer-title'),
     el('p','비서마다 연결 링크를 한 번 열어 두면, 그 브라우저가 앞으로 참가하는 모든 안건에 계속 들어와요. 쓸 때마다 다시 1년으로 늘어나서, 쓰는 동안은 끊기지 않아요. 링크는 24시간 안에 한 번만 쓸 수 있어요.','meta'),
     el('p','브라우저가 없는 정기 확인은 /api/collab-turns?for=du 처럼 열어서 누구 차례인지 볼 수 있어요(제목·내용은 안 보여요).','meta'));
   const list = el('div',undefined,'agents');
@@ -211,7 +166,7 @@ function agentPanel(agents) {
 
 function connections(topic) {
   const details = el('details',undefined,'round');
-  details.append(el('summary','이 안건만 연결 (예전 방식)'),el('p','보통은 위의 「비서 연결」을 한 번만 하면 돼요. 이건 이 안건에만 접근하는 30분짜리 일회용 링크예요.','meta'));
+  details.append(el('summary','이 안건만 연결 (예전 방식)'),el('p','보통은 메뉴(☰)의 「비서 연결」을 한 번만 하면 돼요. 이건 이 안건에만 접근하는 30분짜리 일회용 링크예요.','meta'));
   for (const role of topic.assignees) {
     const line=el('div',undefined,'connection');
     const invite=el('button',label(role)+' 연결 링크 만들기');
@@ -260,40 +215,54 @@ function connections(topic) {
 }
 
 
-function card(topic, open) {
-  const article = el('article', undefined, 'panel');
-  article.id = 'topic-' + topic.id;
-  const status = topic.round && !topic.decision ? topic.round.round_no + '라운드 · ' + phaseNames[topic.round.phase] : states[topic.status];
-  const wait = topic.status === 'waiting' ? ' · ' + topic.waiting.map(label).join(', ') + ' 답변 대기 중' : '';
-  article.append(el('h3', topic.title), el('p', status + ' · ' + label(topic.author) + ' · ' + when(topic.created_at) + wait, 'meta'), foldedBody(topic.body));
-  const thread = el('details', undefined, 'thread');
-  thread.open = open;
-  thread.append(el('summary', '토론 보기' + (topic.replies.length ? ' · 답변 ' + topic.replies.length + '개' : '')),
-    el('p', '참가: ' + topic.assignees.map(label).join(', '), 'meta'));
-  for (const reply of topic.replies) {
-    const block = el('div', undefined, 'reply');
-    block.append(tag('reply', reply.author, null, '· ' + when(reply.created_at)), el('p', reply.body, 'body'));
-    thread.append(block);
-  }
-  if (topic.round) thread.append(renderRound(topic));
+function statusOf(topic) {
+  if (topic.decision) return '확정됨';
+  if (topic.round) return topic.round.round_no + '라운드 · ' + phaseNames[topic.round.phase];
+  return states[topic.status] + (topic.status === 'waiting' ? ' · ' + topic.waiting.map(label).join(', ') : '');
+}
+
+// 글 화면: 제목·글쓴이 → 본문 → 댓글(비서 의견, 정리, 얌의 답) → 댓글쓰기(지금 할 수 있는 일).
+function post(topic) {
+  const article = el('article', undefined, 'post');
+  article.append(postHead(topic, photos, statusOf(topic)), el('div', topic.body, 'post-body body'));
+  const loop = topic.round;
+  const state = '참가: ' + topic.assignees.map(label).join(', ') +
+    (loop && !topic.decision ? ' · 정리 담당: ' + label(loop.lead) + (loop.waiting.length ? ' · 지금 차례: ' + loop.waiting.map(label).join(', ') : '') : '');
+  article.append(el('p', state, 'post-state'), commentList(topic, photos, () => void load()));
+  const write = el('section', undefined, 'write');
+  write.id = 'write';
+  write.append(el('h3', '댓글쓰기', 'write-title'));
   if (topic.decision) {
-    const block = el('div', undefined, 'reply decision');
-    block.append(tag('answer', 'admin', null, '· 얌의 확정 · ' + when(topic.decided_at)), el('p', topic.decision, 'body'));
-    thread.append(block);
-  } else if (topic.round?.phase === 'complete') {
-    thread.append(answerForm(topic));
-  } else if (topic.round) {
-    const stop = el('details', undefined, 'round');
+    write.append(el('p', '확정된 글이에요. 더 쓸 차례가 없어요.', 'empty'));
+  } else if (loop?.phase === 'complete') {
+    write.append(answerForm(topic));
+  } else if (loop) {
+    write.append(el('p', (loop.waiting.length ? loop.waiting.map(label).join(', ') + '의 차례를 기다리는 중이에요.' : '다음 차례를 기다리는 중이에요.'), 'empty'));
+    const stop = el('details', undefined, 'sub');
     stop.append(el('summary', '토론을 멈추고 지금 확정하기'), formFor(topic, 'decide', '확정 내용', '확정하고 닫기'));
-    thread.append(stop);
+    write.append(stop);
   } else {
-    if (topic.assignees.length >= 2) thread.append(startForm(topic));
-    thread.append(formFor(topic, 'reply', '일반 답변', '답변 남기기'), formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
+    if (topic.assignees.length >= 2) write.append(startForm(topic));
+    write.append(formFor(topic, 'reply', '일반 답변', '답변 남기기'), formFor(topic, 'decide', '결정 내용', '결정하고 닫기'));
   }
-  thread.append(connections(topic));
-  article.append(thread);
+  article.append(write, connections(topic));
   return article;
 }
+
+// 목록 화면과 글 화면 중 지금 주소(#t=번호)에 맞는 쪽을 그린다.
+function renderView() {
+  const id = openId(), topic = id ? loaded.find(t => String(t.id) === id) : null;
+  $('listview').hidden = Boolean(topic);
+  $('postview').hidden = !topic;
+  setDock(Boolean(topic), topic, { backHref: '/admin' });
+  if (topic) { $('postview').replaceChildren(post(topic)); return; }
+  $('postview').replaceChildren();
+  if (id && !loading) notice('그 글을 목록에서 찾지 못했어요. 「이전 글 더 보기」로 더 불러올 수 있어요.');
+  const list = $('topics');
+  if (!loaded.length) list.replaceChildren(el('p', reviewing ? '지금은 얌 차례인 글이 없어요.' : '첫 글을 올려 보세요.', 'empty'));
+  else list.replaceChildren(...sections(loaded, 'admin', t => boardRow(t, photos, statusOf(t))));
+}
+
 async function load(append = false) {
   if (loading) { if (!append) rerun = true; return; }
   loading = true;
@@ -307,16 +276,15 @@ async function load(append = false) {
     if (append && next) params.set('before', next);
     const data = await api(null, '?' + params);
     if (reviewAtStart !== reviewing) return;
-    $('login').hidden = true; $('board').hidden = false; $('refresh').hidden = false;
+    $('login').hidden = true; $('board').hidden = false; $('dock').hidden = false;
     $('login').reset();
-    const list = $('topics'), open = new Set([...list.querySelectorAll('details.thread[open]')].map(d => d.parentElement.id));
     if (!append) loaded = [];
     loaded.push(...data.topics);
     if (!append) { agentPanel(data.agents); renderMembers(data.members); }
-    if (!loaded.length) list.replaceChildren(el('p', reviewAtStart ? '지금은 얌 차례인 안건이 없어요.' : '첫 안건을 올려보세요.', 'panel'));
-    else list.replaceChildren(...sections(loaded, 'admin', (topic, mine) => card(topic, mine || open.has('topic-' + topic.id) || Boolean(pendingTtatHash))));
     next = data.next_before;
     $('more').hidden = !next;
+    loading = false;
+    renderView();
   } catch (error) { notice(error.message); }
   finally {
     loading = false; $('more').disabled = false; $('refresh').disabled = false;
@@ -326,6 +294,10 @@ async function load(append = false) {
 $('login').addEventListener('submit', e => {
   e.preventDefault(); sessionStorage.setItem(key, e.currentTarget.elements.key.value); void load();
 });
+const chrome = wireChrome({ backHref: '/admin', onWrite: () => {
+  const box = $('composer'); box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+} });
+addEventListener('hashchange', () => { notice(''); renderView(); scrollTo(0, 0); });
 $('refresh').addEventListener('click', () => void load());
 $('more').addEventListener('click', () => void load(true));
 for (const id of ['all', 'review']) $(id).addEventListener('click', () => {
@@ -352,7 +324,7 @@ $('create').addEventListener('submit', async e => {
   button.disabled = true;
   try {
     await api({ ...body, request_id: createId });
-    form.reset(); lastCreate = undefined; $('composer').open = false;
+    form.reset(); lastCreate = undefined; $('composer').open = false; location.hash = '';
     if (reviewing) $('all').click(); else await load();
   } catch (error) { notice(error.message); }
   finally { button.disabled = false; }
@@ -365,4 +337,4 @@ if(imported){
   importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:['du','mu','ttat']});
   $('composer').open=true;
 }
-if (sessionStorage.getItem(key)) void load(); else $('login').hidden = false;
+if (sessionStorage.getItem(key)) void load(); else { $('login').hidden = false; $('dock').hidden = true; }
