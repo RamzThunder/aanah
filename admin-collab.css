@@ -1,0 +1,152 @@
+/* 비서실: 모바일 카페 게시판 같은 생김새(흰 바탕, 얇은 회색 줄, 큰 글씨, 넉넉한 간격). 색과 그림은 아나! 것만 쓴다. */
+*{box-sizing:border-box}[hidden]{display:none!important}
+:root{color-scheme:light;--ink:#1d1d1f;--sub:#8b8b92;--line:#ececef;--soft:#f5f6f8;--red:#e5383b;--navy:#193f7c;--bar:56px}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%}
+main{max-width:720px;margin:auto;padding:0 0 calc(88px + env(safe-area-inset-bottom))}
+a{color:inherit}
+button,input,textarea,select{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;min-height:44px}
+.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+button:disabled{opacity:.5;cursor:wait}
+:focus-visible{outline:3px solid #6f9ee0;outline-offset:2px}
+svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.icon{border:0;background:none;border-radius:50%;min-width:48px;min-height:48px;padding:0;display:inline-grid;place-items:center;font-size:1.3rem;font-weight:400}
+.icon.small{min-width:40px;min-height:40px;font-size:1.35rem;color:#555}
+
+/* 위쪽 게시판 이름 줄 */
+.bar{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:56px 1fr 56px;align-items:center;height:var(--bar);background:#fff;border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
+.bar h1{margin:0;text-align:center;font-size:1.12rem;font-weight:600;letter-spacing:-.01em}
+.bar .icon{justify-self:center}
+.bar #back[hidden]{display:inline-grid!important;visibility:hidden}
+
+/* 메뉴(멤버 카드, 비서 연결) */
+.drawer{position:fixed;inset:var(--bar) 0 0;z-index:25;background:#fff;overflow:auto;padding:4px 20px 120px;max-width:720px;margin:auto}
+.drawer-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);color:var(--sub);font-size:.92rem}
+.drawer-head a{color:var(--navy);font-weight:600}
+.drawer-title{font-size:1.05rem;margin:22px 0 6px;font-weight:700}
+
+/* 알림 줄, 로그인 */
+#notice{margin:0;padding:10px 20px;color:#555;font-size:.92rem;background:var(--soft);border-bottom:1px solid var(--line)}#notice:empty{display:none}
+.sheet{margin:0;padding:16px 20px;border-bottom:1px solid var(--line)}
+.sheet>summary{font-weight:600;cursor:pointer;color:var(--navy)}
+form{display:grid;gap:12px;margin-top:12px}form>button{justify-self:start}
+label{font-weight:600;font-size:.95rem}
+input:not([type=checkbox]),textarea,select{display:block;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #dcdce0;border-radius:10px;background:#fff;font-weight:400}
+select{width:auto;min-width:8em}
+fieldset{border:1px solid var(--line);border-radius:10px}fieldset label{display:inline-flex;align-items:center;gap:6px;margin-right:14px;min-height:40px;font-weight:400}
+summary{cursor:pointer}
+
+/* 목록 화면 */
+.cafe-intro{padding:18px 20px 6px;color:var(--sub);font-size:.92rem}.cafe-intro p{margin:0}
+.strip{display:flex;gap:18px;width:100%;overflow-x:auto;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 20px;background:#fff;min-height:0;font-weight:400}
+.strip-one{display:grid;justify-items:center;gap:4px;flex:none}.strip-name{font-size:.82rem;color:#555}
+.tabs{display:flex;gap:22px;padding:0 20px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;padding:12px 0 10px;background:none;color:var(--sub);font-weight:600}
+.tabs button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.group{border-bottom:8px solid var(--soft)}
+.group-title{margin:0;padding:16px 20px 6px;font-size:.95rem;font-weight:700;color:#444}
+.group-count,.red-num{color:var(--red)}
+.board{list-style:none;margin:0;padding:0}
+.board li+li{border-top:1px solid var(--line)}
+.row{display:grid;gap:5px;padding:14px 20px 15px;text-decoration:none}
+.row-state{font-size:.84rem;color:var(--navy);font-weight:600}.row-state.done{color:var(--sub);font-weight:500}
+.row:active{background:var(--soft)}
+.row-title{font-size:1.05rem;line-height:1.45;font-weight:500;overflow-wrap:anywhere}
+.row-count{color:var(--red);font-weight:600;margin-left:5px;font-size:.95rem}
+.row-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--sub);font-size:.86rem}
+.dot::before{content:"·";margin-right:6px}
+.empty{color:var(--sub);font-size:.95rem;padding:10px 20px 16px;margin:0}
+.more{display:block;margin:16px auto}
+
+/* 프사, 뱃지, N */
+.avatar{flex:none;width:44px;height:44px;border-radius:50%;overflow:hidden;background:var(--soft);border:1px solid var(--line);display:block}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar.sm{width:22px;height:22px}.avatar.md{width:48px;height:48px}.avatar.lg{width:60px;height:60px}
+.badge{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;font-size:.74rem;font-weight:600;line-height:1.55;vertical-align:2px}
+.badge.red{color:var(--red);border:1px solid var(--red)}
+.badge.gray{color:var(--sub);border:1px solid #cfcfd4}
+.meta .badge{margin:0 6px 0 0}
+/* N: 글자 줄 가운데에 맞춘 작은 빨간 동그라미. inline-grid는 아이폰에서 줄 아래로 처져서 inline-flex로 둔다. */
+.new{display:inline-flex;align-items:center;justify-content:center;flex:none;width:15px;height:15px;border-radius:50%;background:var(--red);color:#fff;font:800 10px/1 system-ui,sans-serif;margin-left:5px;vertical-align:middle;position:relative;top:-1px}
+.tag{display:inline-block;background:#eef3fb;color:var(--navy);border-radius:999px;padding:0 9px;font-weight:600;font-size:.8rem}
+
+/* 글 화면 */
+.post-head{padding:22px 20px 0}
+.post-title{margin:0 0 16px;font-size:1.45rem;line-height:1.4;font-weight:500;letter-spacing:-.01em;overflow-wrap:anywhere}
+.byline{display:flex;align-items:center;gap:12px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.by-info{flex:1;min-width:0}.by-info p{margin:0}
+.nick{margin:0;color:#6d6d73;font-size:.95rem}.nick strong{color:#6d6d73;font-weight:500}
+.date{margin:0;color:var(--sub);font-size:.86rem}
+.count-circle{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;border:1px solid #dcdce0;text-decoration:none;font-size:1.05rem}
+.post-body{padding:26px 20px 30px;font-size:1.08rem;line-height:1.75}
+.body{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.post-state{margin:0;padding:12px 20px;background:var(--soft);color:#555;font-size:.9rem;border-top:8px solid var(--soft)}
+
+/* 댓글 */
+.comments{border-top:1px solid var(--line)}
+.comments-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px 8px 20px;border-bottom:1px solid var(--line)}
+.comments-head h3{margin:0;font-size:1.05rem;font-weight:600}
+.round-line{margin:0;padding:8px 20px;background:var(--soft);color:#666;font-size:.84rem;font-weight:600;border-bottom:1px solid var(--line)}
+.cmt{display:flex;gap:12px;align-items:flex-start;padding:16px 20px 18px;border-bottom:1px solid var(--line)}
+.cmt.nested{padding-left:20px}
+.reply-mark{flex:none;width:14px;height:14px;margin:12px 2px 0 4px;border-left:1.5px solid #b9b9bf;border-bottom:1.5px solid #b9b9bf}
+.cmt-main{flex:1;min-width:0;display:grid;gap:3px}
+.cmt-main .meta{margin:4px 0 2px;color:var(--sub);font-size:.84rem}
+.cmt-main .body{font-size:1rem;line-height:1.65}
+.part{margin:8px 0 0;font-weight:700;font-size:.88rem;color:#444}
+.k-answer,.k-decision{background:#fffaf3}
+.k-decision .body{font-weight:600}
+
+/* 댓글쓰기 */
+.write{padding:6px 20px 24px;border-top:8px solid var(--soft)}
+.write-title{margin:16px 0 4px;font-size:1.05rem;font-weight:600}
+.write .empty{padding:6px 0}
+.turn{font-weight:700;color:var(--navy);margin:8px 0 0}
+.ask{margin:10px 0}.ask>p{margin:.2em 0}
+.ask .meta{color:var(--sub);font-size:.86rem}
+.sub{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}.sub>summary{color:#555;font-size:.95rem}
+.post>.round{margin:0;padding:14px 20px;border-top:8px solid var(--soft)}.post>.round>summary{color:#555;font-size:.95rem}
+.meta{color:var(--sub);font-size:.88rem;margin:.25em 0}
+
+/* 연결 */
+.connection{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;margin:10px 0}
+.connection-result{flex-basis:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.connection-result:empty{display:none}.connection-result input{margin:0;max-width:460px}
+.agents{display:grid;gap:0}.agent-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}.agent-row strong{min-width:2.5em}
+
+/* 멤버 카드(메뉴 안) */
+.member{display:flex;gap:14px;align-items:flex-start;padding:14px 0;border-bottom:1px solid var(--line)}
+.member-text{flex:1;min-width:0}
+.member .nick strong{color:var(--ink);font-weight:600;font-size:1.02rem}
+.member .intro{margin:4px 0 0;font-size:.95rem}.member .intro.empty{color:var(--sub)}
+.member-edit{margin-top:8px}.member-edit summary{font-size:.88rem;color:var(--navy)}
+
+/* 아래 고정 줄 */
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;justify-content:space-around;align-items:center;gap:4px;background:#f7f7f9;border-top:1px solid #e2e2e6;padding:4px 8px calc(4px + env(safe-area-inset-bottom))}
+.dock button{border:0;background:none;min-height:52px;padding:0 8px;font-weight:500;font-size:1rem}
+.red-pill{display:inline-grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:.8rem;font-weight:700;vertical-align:1px}
+@media(min-width:760px){.dock{left:50%;right:auto;width:720px;transform:translateX(-50%)}}
+
+/* 화면 이동 버튼(댓글 수, 첫댓글로, 댓글쓰기)으로 내려갈 때 위쪽 고정 줄에 가려지지 않게 */
+#comments,.cmt,#write,#composer,.fold-round{scroll-margin-top:calc(var(--bar) + 10px)}
+/* 아래 고정 줄: 글을 쓰는 동안(자판이 올라올 때)과 메뉴가 열렸을 때는 숨긴다 */
+.dock.typing,.dock.away{display:none}
+.dock>button:not([hidden]){flex:1 1 0;min-width:0;white-space:nowrap}
+.dock>.icon:not([hidden]){flex:0 0 48px}
+
+/* 글 맨 위 고정 권고안 */
+.pinned{margin:16px 20px 0;padding:14px 16px;border:1px solid #f1c7c8;background:#fff8f8;border-radius:12px}
+.pinned .pin-label{display:inline-block;margin:0 0 4px;padding:0 8px;border-radius:999px;background:var(--red);color:#fff;font-size:.74rem;font-weight:700}
+.pinned .part{margin:8px 0 0}.pinned .body{font-size:1rem}
+
+/* 접힌 지난 라운드 */
+.fold-round{border-bottom:1px solid var(--line)}
+.fold-round>summary{padding:12px 20px;background:var(--soft);color:#555;font-size:.88rem;font-weight:600;list-style-position:inside}
+.fold-round[open]>summary{border-bottom:1px solid var(--line)}
+
+/* 멤버 카드의 마지막 확인 시각 */
+.member .seen{margin:4px 0 0;color:var(--sub);font-size:.84rem}
+
+/* 글 삭제(관리 화면만) */
+.post-tools{display:flex;justify-content:flex-end;padding:4px 20px 10px}
+button.danger{color:var(--red);border-color:var(--red);background:#fff}
+.trash-row strong{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}

@@ -1,0 +1,216 @@
+import { isAdmin, json, sha256 } from '../_lib.js';
+import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
+import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
+import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
+import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
+
+const AGENTS = ['du', 'mu', 'ttat'];
+const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
+const schema = [
+  "CREATE TABLE IF NOT EXISTS collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
+  "CREATE TABLE IF NOT EXISTS collab_replies (id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL REFERENCES collab_topics(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(topic_id,author,request_id))",
+  "CREATE INDEX IF NOT EXISTS collab_replies_topic ON collab_replies(topic_id,id)",
+  ...roundSchema,
+  ...accessSchema,
+  ...memberSchema,
+  ...trashSchema,
+];
+const ok = (data, status) => json(data, status);
+const fail = (error, status = 400) => ok({ error }, status);
+const text = (s, max) => typeof s === 'string' && s.trim().length && s.trim().length <= max ? s.trim() : '';
+const idKey = s => typeof s === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(s);
+const validId = id => Number.isSafeInteger(id) && id > 0;
+
+async function actor(request, env) {
+  const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') || '')?.[1];
+  if (!token || token.length > 512) return null;
+  if (await isAdmin(request, env)) return 'admin';
+  const digest = await sha256(token);
+  let result = null, matches = 0;
+  for (const key of AGENTS) {
+    const hash = env[KEYS[key]];
+    if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) continue;
+    let diff = 0;
+    for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ digest.charCodeAt(i);
+    if (!diff) { result = key; matches++; }
+  }
+  return matches === 1 ? result : null;
+}
+
+async function readInput(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || '') || !request.body) return null;
+  const reader = request.body.getReader(), decoder = new TextDecoder();
+  let bytes = 0, raw = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if ((bytes += value.byteLength) > 24576) { await reader.cancel(); return null; }
+      raw += decoder.decode(value, { stream: true });
+    }
+    const parsed = JSON.parse(raw + decoder.decode());
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch { return null; }
+}
+
+let setup = new WeakMap();
+async function ready(DB) {
+  if (!setup.has(DB)) {
+    setup.set(DB, DB.batch(schema.map(sql => DB.prepare(sql))).catch(error => { setup.delete(DB); throw error; }));
+  }
+  await setup.get(DB);
+}
+
+export async function onRequest(context) {
+  const res = await handle(context);
+  // 비서 고정 연결은 쓸 때마다 자동으로 연장된다.
+  if (context.renew) res.headers.append('Set-Cookie', context.renew);
+  return res;
+}
+
+async function handle(context) {
+  const { request, env } = context;
+  if (env.COLLAB_ENABLED !== '1') return fail('협업함이 아직 열리지 않았어요.', 503);
+  if (!['GET', 'POST'].includes(request.method)) return fail('지원하지 않는 요청이에요.', 405);
+  const url = new URL(request.url), origin = request.headers.get('origin');
+  if (request.method === 'POST' && origin && origin !== url.origin) return fail('허용되지 않은 요청이에요.', 403);
+  const DB = env.DB;
+  if (request.method === 'POST' && url.searchParams.get('join') === '1') {
+    if (origin !== url.origin) return fail('게시판에서 직접 연결해주세요.',403);
+    if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
+    try { await ready(DB); } catch { return fail('연결을 완료하지 못했어요.',503); }
+    return await redeemBrowser(DB,await readInput(request));
+  }
+  const auth = await actor(request,env);
+  const browser = !request.headers.has('authorization') && !auth ? await browserActor(request,DB) : null;
+  const runner = request.headers.has('authorization') && !auth ? await runnerActor(request,DB) : null;
+  if (browser?.renew) context.renew = browser.renew;
+  const roleScope = browser || runner;
+  const viewer = auth || roleScope?.role;
+  if (!viewer) return fail('협업함에 접근할 권한이 없어요.',401);
+  if (browser && request.method === 'POST' && origin !== url.origin) return fail('게시판에서 직접 답해주세요.',403);
+  if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
+  try {
+    await ready(DB);
+    // 비서가 비서실을 열거나 쓸 때마다 마지막 확인 시각을 남긴다(멤버 카드에 보인다).
+    if (viewer !== 'admin') await touchSeen(DB, viewer);
+    if (request.method === 'GET') {
+      const query = new URL(request.url).searchParams;
+      const mine = query.get('mine') === '1';
+      const bindings = [];
+      // 휴지통에 있는 글은 누구의 목록에도 나오지 않는다(얌은 메뉴의 휴지통에서 본다).
+      let where = 'WHERE ' + notTrashed('t');
+      if (mine) {
+        const match = mineFilter(viewer);
+        where += ' AND ' + match.sql;
+        bindings.push(...match.args);
+      }
+      if (roleScope?.topic_id) {
+        where += (where ? ' AND ' : 'WHERE ') + 't.id=?';
+        bindings.push(roleScope.topic_id);
+      } else if (roleScope) {
+        // 고정 연결된 비서는 자기가 참가한 안건만 본다.
+        where += (where ? ' AND ' : 'WHERE ') + 'EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?)';
+        bindings.push(roleScope.role);
+      }
+      const rawBefore = query.get('before');
+      if (rawBefore !== null) {
+        const before = Number(rawBefore);
+        if (!validId(before)) return fail('잘못된 페이지 번호예요.');
+        where += (where ? ' AND ' : 'WHERE ') + 't.id < ?';
+        bindings.push(before);
+      }
+      const { results } = await DB.prepare('SELECT t.* FROM collab_topics t LEFT JOIN collab_loops d ON d.topic_id=t.id ' + where + ' ORDER BY t.id DESC LIMIT 26').bind(...bindings).all();
+      const shown = results.slice(0, 25);
+      const { results: replies } = shown.length ? await DB.prepare(
+        'SELECT id,topic_id,created_at,author,body FROM collab_replies WHERE topic_id IN (' + shown.map(() => '?').join(',') + ') ORDER BY id'
+      ).bind(...shown.map(t => t.id)).all() : { results: [] };
+      const byTopic = new Map();
+      for (const reply of replies) {
+        if (!byTopic.has(reply.topic_id)) byTopic.set(reply.topic_id, []);
+        byTopic.get(reply.topic_id).push(reply);
+      }
+      const rounds = await loadRounds(DB,shown,viewer);
+      const topics = shown.map(({ request_id, ...t }) => {
+        const thread = byTopic.get(t.id) || [], assignees = JSON.parse(t.assignees);
+        const round = rounds.get(t.id) || null;
+        // 토론 시작 전(ready)에는 아무도 기다리지 않는다. 라운드가 열리면 그 라운드의 차례를 따른다.
+        return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : [], replies: thread, round,
+          status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round ? 'waiting' : 'ready' };
+      });
+      const body = { viewer, topics, members: await loadMembers(DB), next_before: results.length > shown.length ? shown.at(-1).id : null };
+      if (viewer === 'admin') { body.agents = await agentSummary(DB); body.trash = await loadTrash(DB); }
+      return ok(body);
+    }
+
+    const input = await readInput(request);
+    if (!input) return fail('올바른 JSON을 보내주세요.');
+    const { action, id, request_id } = input;
+    const at = Date.now();
+    // 멤버 카드는 자기 것만 고칠 수 있다(얌은 전부).
+    if (action === 'profile') {
+      if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 카드를 고칠 수 있어요.',403);
+      return await saveMember(DB,viewer,input,at);
+    }
+    if (roleScope && ((roleScope.topic_id && Number(roleScope.topic_id)!==id) || !['round-entry','synthesize'].includes(action))) {
+      return fail('연결된 안건의 본인 차례에만 답할 수 있어요.',403);
+    }
+    if (['agent-invite','agent-revoke'].includes(action)) {
+      if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
+      return await manageAgent(DB,input,at);
+    }
+    if (['trash','restore','purge'].includes(action)) {
+      if (viewer !== 'admin') return fail('글은 얌만 지울 수 있어요.',403);
+      if (!validId(id)) return fail('잘못된 안건 번호예요.');
+      return await trashWrite(DB,action,id,at);
+    }
+    if (['invite-browser','revoke-browser','register-runner'].includes(action)) {
+      if (viewer !== 'admin') return fail('관리자만 비서 연결을 관리할 수 있어요.',403);
+      if (!validId(id)) return fail('잘못된 안건 번호예요.');
+      if (action !== 'revoke-browser' && await isTrashed(DB,id)) return fail('휴지통에 있는 글이에요. 되살린 뒤에 연결해 주세요.',409);
+      return await manageBrowser(DB,input,at);
+    }
+
+    if (action === 'create') {
+      const title = text(input.title, 120), body = text(input.body, 3000);
+      if (!idKey(request_id) || !title || !body || !Array.isArray(input.assignees) ||
+          !input.assignees.length || input.assignees.length > 3 ||
+          new Set(input.assignees).size !== input.assignees.length ||
+          input.assignees.some(a => !AGENTS.includes(a) || a === viewer)) return fail('제목, 내용, 답할 비서를 확인해주세요.');
+      await DB.prepare('INSERT INTO collab_topics (created_at,author,title,body,assignees,request_id) VALUES (?,?,?,?,?,?) ON CONFLICT(author,request_id) DO NOTHING')
+        .bind(at, viewer, title, body, JSON.stringify(input.assignees), request_id).run();
+      const topic = await DB.prepare('SELECT id FROM collab_topics WHERE author=? AND request_id=?').bind(viewer, request_id).first();
+      return ok({ id: topic.id }, 201);
+    }
+    if (!validId(id)) return fail('잘못된 안건 번호예요.');
+    // 휴지통에 있는 글에는 아무도 쓸 수 없다.
+    if (await isTrashed(DB,id)) return fail('휴지통에 있는 글이에요. 되살린 뒤에 쓸 수 있어요.',409);
+    if (['start-round','round-entry','synthesize','answer'].includes(action)) return await roundWrite(DB,viewer,input,at);
+    if (action === 'reply') {
+      const body = text(input.body, 3000);
+      if (!body || !idKey(request_id)) return fail('답변 내용을 확인해주세요.');
+      const prior = await DB.prepare('SELECT id FROM collab_replies WHERE topic_id=? AND author=? AND request_id=?').bind(id, viewer, request_id).first();
+      if (prior) return ok({ id: prior.id }, 201);
+      const row = await DB.prepare(
+        'INSERT INTO collab_replies (topic_id,created_at,author,body,request_id) SELECT id,?,?,?,? FROM collab_topics WHERE id=? AND decision IS NULL AND (SELECT COUNT(*) FROM collab_replies WHERE topic_id=?) < 30 ON CONFLICT(topic_id,author,request_id) DO NOTHING RETURNING id'
+      ).bind(at, viewer, body, request_id, id, id).first();
+      if (!row) {
+        const replay = await DB.prepare('SELECT id FROM collab_replies WHERE topic_id=? AND author=? AND request_id=?').bind(id, viewer, request_id).first();
+        if (!replay) return fail('닫혔거나 없는 안건이거나, 답변이 30개 찼어요.', 409);
+        return ok({ id: replay.id }, 201);
+      }
+      return ok({ id: row.id }, 201);
+    }
+    if (action === 'decide') {
+      if (viewer !== 'admin') return fail('결정은 관리자만 저장할 수 있어요.', 403);
+      const decision = text(input.decision, 1600);
+      if (!decision) return fail('결정 내용을 입력해주세요.');
+      // 확정은 얌만, 어느 단계에서든 할 수 있다. 확정해야만 안건이 닫힌다.
+      const result = await DB.prepare("UPDATE collab_topics SET decision=?, decided_at=? WHERE id=? AND decision IS NULL").bind(decision, at, id).run();
+      return result.meta.changes === 1 ? ok({ id }) : fail('이미 확정했거나 없는 안건이에요.', 409);
+    }
+    return fail('지원하지 않는 동작이에요.');
+  } catch {
+    return fail('협업함을 불러오지 못했어요. 잠시 뒤 다시 시도해주세요.', 500);
+  }
+}
