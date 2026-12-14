@@ -6,9 +6,10 @@ import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_c
 import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives } from '../_tang.js';
 
-const AGENTS = ['du', 'mu', 'ttat'];
+import { AGENTS } from '../../../collab-roster.mjs';
 const AGENT_TOPICS_PER_DAY = 3; // 비서 한 명이 하루(한국 시각)에 올릴 수 있는 새 안건 수
-const KEYS = { du: 'COLLAB_DU_SHA256', mu: 'COLLAB_MU_SHA256', ttat: 'COLLAB_TTAT_SHA256' };
+// 토큰으로 들어오는 비서의 검증값 이름: COLLAB_<아이디 대문자>_SHA256 (없으면 그 비서는 브라우저 연결로만 들어온다)
+const KEYS = Object.fromEntries(AGENTS.map(a => [a, 'COLLAB_' + a.toUpperCase() + '_SHA256']));
 const schema = [
   "CREATE TABLE IF NOT EXISTS collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
   "CREATE TABLE IF NOT EXISTS collab_replies (id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL REFERENCES collab_topics(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(topic_id,author,request_id))",
@@ -211,7 +212,7 @@ async function handle(context) {
     if (action === 'create') {
       const title = text(input.title, 120), body = text(input.body, 3000), agent = Boolean(agentCreate);
       if (!idKey(request_id) || !title || !body || !Array.isArray(input.assignees) ||
-          !input.assignees.length || input.assignees.length > 3 ||
+          !input.assignees.length || input.assignees.length > AGENTS.length ||
           new Set(input.assignees).size !== input.assignees.length ||
           input.assignees.some(a => !AGENTS.includes(a) || (!agent && a === viewer))) return fail('제목, 내용, 답할 비서를 확인해주세요.');
       // 고정 연결 비서가 올린 글: 글쓴 비서도 참가하고 정리 담당을 맡으며, 바로 1라운드가 열린다. 확정은 얌만.

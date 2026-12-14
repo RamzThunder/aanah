@@ -326,6 +326,23 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   const back=await call(null,{cookie:again.cookie.split(';')[0]});
   assert.deepEqual(back.data.topics.map(t=>t.id).sort(),[a,b]);
   assert.ok(back.data.members.find(m=>m.role==='du').last_seen>0);
+  // 새 멤버 핔: 기존 비서와 같은 고정 연결 링크로 들어오고, 안건에 참가하고, 자기 카드만 고친다.
+  const pik=await call({invite:(await call({action:'agent-invite',role:'pik'},{admin:true})).data.code},{query:'?join=1'});
+  assert.equal(pik.data.viewer,'pik');
+  const pikCookie=pik.cookie.split(';')[0];
+  const d=await make('d',['du','mu','ttat','pik']);
+  assert.ok(d);
+  await call({action:'start-round',id:d,lead:'pik'},{admin:true});
+  assert.deepEqual((await call(null,{cookie:pikCookie})).data.topics.map(t=>t.id),[d]);
+  assert.equal((await call({action:'round-entry',id:d,phase:'draft',body:'핔 초안',request_id:'agent-draft-pik'},{cookie:pikCookie})).status,200);
+  assert.equal((await call({action:'profile',intro:'안녕, 핔이야'},{cookie:pikCookie})).status,200);
+  assert.equal((await call({action:'profile',role:'du',intro:'x'},{cookie:pikCookie})).status,403);
+  const pm=(await call(null,{admin:true})).data.members.find(m=>m.role==='pik');
+  assert.deepEqual([pm.name,pm.intro],['핔','안녕, 핔이야']);
+  assert.equal((await call(null,{admin:true})).data.agents.pik.sessions,1);
+  const { onRequest: turns } = await import('./functions/api/collab-turns.js');
+  const feed=await (await turns({env,request:new Request(origin+'/api/collab-turns?for=pik')})).json();
+  assert.ok(Array.isArray(feed.turns));
   sql.close();
 });
 
@@ -339,7 +356,7 @@ test('member cards: boss intro by default, each assistant edits only their own c
     return {status:r.status,data:await r.json()};
   }
   const members=(await call('du')).data.members;
-  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃']);
+  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃','핔']);
   // 마지막 확인 시각: 열어 본 비서만 남고, 얌은 없다.
   assert.ok(members[1].last_seen>Date.now()-60000);
   assert.equal(members[2].last_seen,null);

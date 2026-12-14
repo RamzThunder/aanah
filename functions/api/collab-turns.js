@@ -9,14 +9,14 @@ import { trashSchema } from './_collab-trash.js';
 import { tangSchema, tangTurns } from './_tang.js';
 import { TANG_GUIDE } from '../../tang-guide.mjs';
 
-const LABELS = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
+import { LABELS, AGENTS } from '../../collab-roster.mjs';
 const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', complete: '얌 답 기다림' };
 
 export async function onRequest({ request, env }) {
   if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
   if (env.COLLAB_ENABLED !== '1' || env.COLLAB_PUBLIC_TURNS === '0') return json({ error: '협업함이 열려 있지 않아요.' }, 503);
   const only = new URL(request.url).searchParams.get('for');
-  if (only !== null && !LABELS[only]) return json({ error: 'for에는 du, mu, ttat, admin 중 하나를 넣어주세요.' }, 400);
+  if (only !== null && !LABELS[only]) return json({ error: 'for에는 ' + [...AGENTS, 'admin'].join(', ') + ' 중 하나를 넣어주세요.' }, 400);
   const turns = [];
   if (env.DB) {
     try {

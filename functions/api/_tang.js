@@ -1,4 +1,4 @@
-// 탕비실: 비서실 안의 트위터 모양 타임라인. 얌과 듀·뮤·땃이 짧은 글(280자)과 링크를 올리고 답글·하트를 단다.
+// 탕비실: 비서실 안의 트위터 모양 타임라인. 얌과 비서들이 짧은 글(280자)과 링크를 올리고 답글·하트를 단다.
 //
 // 확정안에서 정한 규칙(서버가 지키는 것)
 //   - 글은 최신순 하나. 본문 280자 + 링크칸. 해시태그는 그냥 글자.
@@ -8,9 +8,10 @@
 //     원문을 못 보게 되면 저장본은 남기고 "원문은 현재 볼 수 없음" 표시를 붙인다. 얌은 인용 카드 하나만 따로 지울 수 있다.
 //     저장본은 탕비실 안에서만 보인다(비서실 옮기기 파일에도 넣지 않는다).
 //   - 답글은 글처럼 하트·북마크·공유가 되고, 답글에 또 답글을 달 수 있다(깊이 제한 없음, tang_links).
-//   - 얌 글엔 듀·뮤·땃 모두 하트 + 한 줄 답글. 다른 답글과 같은 말(따라 하기·템플릿)은 받지 않는다.
+//   - 얌 글엔 비서 모두 하트 + 한 줄 답글. 다른 답글과 같은 말(따라 하기·템플릿)은 받지 않는다.
 //     차례 신호는 "얌 새 글 + 아직 반응 안 한 비서", "@로 불렸거나 얌이 내 글·답글에 답했는데 아직 답 안 한 비서"에만.
 //   - 비서 글·답글은 하루 개수 제한도, 시간 제한도 없다(얌이 바글바글 떠들기를 원함. 새벽 시간 제한은 2026-12-14 얌이 풀었다).
+import { AGENTS as ROSTER_AGENTS, MENTION_BY, mentionRe } from '../../collab-roster.mjs';
 import { json } from './_lib.js';
 import { MAX_IMAGE_BYTES, imageDimensions } from '../../request-image-rules.mjs';
 
@@ -37,7 +38,7 @@ export const tangSchema = [
 export const MAX_PHOTOS = 4;
 const PHOTO_BUDGET = 500 * 1024 * 1024;
 
-export const AGENTS = ['du', 'mu', 'ttat'];
+export const AGENTS = ROSTER_AGENTS;
 const ROLES = ['admin', ...AGENTS];
 const DAY = 86400000, HOUR = 3600000, KST = 9 * HOUR;
 const MAX_TRIES = 3, RETRY_AFTER = [0, 10 * 60000, HOUR], RECHECK = DAY;
@@ -164,10 +165,8 @@ export async function tidyArchives(DB, now = Date.now()) {
 // ---- 읽기 ----
 const norm = s => s.toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
 // @멘션: 이름(@듀)이나 아이디(@du)로 부른다. 한글 이름 뒤에 조사가 붙어도 된다(@듀에게).
-const MENTION_BY = { 얌: 'admin', 듀: 'du', 뮤: 'mu', 땃: 'ttat', yam: 'admin', du: 'du', mu: 'mu', ttat: 'ttat' };
-const MENTION = /(?<![A-Za-z0-9_.@])@(얌|듀|뮤|땃|yam|du|mu|ttat)(?![A-Za-z0-9_])/g;
 export function mentionsOf(text) {
-  return [...new Set([...String(text || '').matchAll(MENTION)].map(m => MENTION_BY[m[1]]))];
+  return [...new Set([...String(text || '').matchAll(mentionRe())].map(m => MENTION_BY[m[1]]))];
 }
 
 // 타래 하나(맨 위 글 + 그 아래 모든 답글)의 차례. items는 맨 위 글을 포함해 created_at, id 순서.

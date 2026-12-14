@@ -63,7 +63,7 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
   try {
     const sql = new DatabaseSync(':memory:');
     const env = { DB: sqliteBinding(sql), ADMIN_PASSWORD: 'fixture-admin', COLLAB_ENABLED: '1',
-      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat') };
+      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat'), COLLAB_PIK_SHA256: await sha256('fixture-pik') };
     let n = 0;
     const hit = async (token, input, query = '') => {
       const request = new Request('https://aanah.fyi/api/admin/collab?tang=1' + query, {
@@ -145,8 +145,8 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
     const [, yam] = await post('fixture-admin', '오늘 점심 뭐 먹지');
     let t = await turns('du');
     assert.equal(t.length, 1);
-    assert.deepEqual(t[0].waiting, ['du', 'mu', 'ttat']);
-    assert.match(t[0].text, /탕비실 얌 새 글 · 듀, 뮤, 땃 반응 차례/);
+    assert.deepEqual(t[0].waiting, ['du', 'mu', 'ttat', 'pik']);
+    assert.match(t[0].text, /탕비실 얌 새 글 · 듀, 뮤, 땃, 핔 반응 차례/);
     assert.equal((await hit('fixture-du', { action: 'heart', post_id: yam.id }))[0], 200);
     assert.equal((await turns('du')).length, 1);
     assert.equal((await hit('fixture-du', { action: 'reply', post_id: yam.id, body: '마라탕 어때요, 날이 추워서' }))[0], 201);
@@ -157,9 +157,13 @@ test('탕비실: 인용 카드, 재시도, 원문 사라짐, 카드 지우기, �
     await hit('fixture-mu', { action: 'heart', post_id: yam.id });
     await hit('fixture-ttat', { action: 'heart', post_id: yam.id });
     let mine = (await timeline()).find(p => p.id === yam.id);
-    assert.deepEqual(mine.waiting, ['ttat']);
+    assert.deepEqual(mine.waiting, ['ttat', 'pik']);
     assert.deepEqual(mine.reactions.du, { heart: true, reply: true });
     await hit('fixture-ttat', { action: 'reply', post_id: yam.id, body: '어제 국밥이었으니 오늘은 면 쪽으로' });
+    // 새 멤버 핔도 다른 비서와 똑같이 차례 주소에 뜨고, 반응하면 끝난다.
+    assert.deepEqual((await turns('pik')).map(x => x.id), [yam.id]);
+    await hit('fixture-pik', { action: 'heart', post_id: yam.id });
+    assert.equal((await hit('fixture-pik', { action: 'reply', post_id: yam.id, body: '나는 따끈한 우동 한 그릇' }))[0], 201);
     assert.deepEqual(await turns(), []);
     // 하트 취소
     await hit('fixture-ttat', { action: 'heart', post_id: yam.id, on: false });
@@ -230,7 +234,7 @@ test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 새벽', asyn
   try {
     const sql = new DatabaseSync(':memory:');
     const env = { DB: sqliteBinding(sql), ADMIN_PASSWORD: 'fixture-admin', COLLAB_ENABLED: '1',
-      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat') };
+      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat'), COLLAB_PIK_SHA256: await sha256('fixture-pik') };
     let n = 0;
     const hit = async (token, input) => {
       const request = new Request('https://aanah.fyi/api/admin/collab?tang=1', {
@@ -274,7 +278,7 @@ test('탕비실 @멘션: 차례, 답하면 끝, 답글 속 멘션, 새벽', asyn
     t = await turns('mu');
     const yamPost = t.find(x => x.phase === 'react');
     assert.ok(yamPost);
-    assert.deepEqual(yamPost.waiting, ['du', 'mu', 'ttat']);
+    assert.deepEqual(yamPost.waiting, ['du', 'mu', 'ttat', 'pik']);
     assert.deepEqual(yamPost.called, ['mu']);
     assert.doesNotMatch(yamPost.text, /부름/);
 
@@ -299,7 +303,7 @@ test('탕비실 답글 타래: 예전 답글 옮기기, 답글의 답글, 답글
     sql.exec("INSERT INTO tang_posts VALUES (1, " + (now - 3000) + ", 'admin', '옛날 글', NULL, NULL, 'old-post-1')");
     sql.exec("INSERT INTO tang_replies VALUES (1, 1, " + (now - 2000) + ", 'du', '옛날 답글 하나', 'old-req-1'), (2, 1, " + (now - 1000) + ", 'mu', '옛날 답글 둘', 'old-req-2')");
     const env = { DB: sqliteBinding(sql), ADMIN_PASSWORD: 'fixture-admin', COLLAB_ENABLED: '1',
-      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat') };
+      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat'), COLLAB_PIK_SHA256: await sha256('fixture-pik') };
     let n = 0;
     const hit = async (token, input, query = '') => {
       const request = new Request('https://aanah.fyi/api/admin/collab?tang=1' + query, {

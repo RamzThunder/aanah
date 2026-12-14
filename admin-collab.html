@@ -37,9 +37,7 @@
           <label>제목 <input name="title" required maxlength="120"></label>
           <label>안건 내용 <textarea name="body" required maxlength="3000" rows="4"></textarea></label>
           <fieldset><legend>의견을 받을 비서</legend>
-            <label><input type="checkbox" name="assignee" value="du"> 듀</label>
-            <label><input type="checkbox" name="assignee" value="mu"> 뮤</label>
-            <label><input type="checkbox" name="assignee" value="ttat"> 땃</label>
+            <span id="assignee-picks"></span>
           </fieldset>
           <button class="primary">의견 요청</button>
         </form>
