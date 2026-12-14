@@ -1,5 +1,6 @@
 import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
+import { AGENTS, LABELS } from '/collab-roster.mjs';
 const book = seenBook('admin');
 const $ = id => document.getElementById(id);
 const key = 'aanah-admin-key';
@@ -16,7 +17,13 @@ try {
 let importedFingerprint = '';
 if (pendingTtatHash || fragment.has('draft')) history.replaceState(null,'',location.pathname+location.search);
 
-const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
+const labels = LABELS;
+// 새 글의 「의견을 받을 비서」 고르기 칸(명단은 collab-roster.mjs).
+for (const a of AGENTS) {
+  const box = document.createElement('label'), input = document.createElement('input');
+  input.type = 'checkbox'; input.name = 'assignee'; input.value = a;
+  box.append(input, ' ' + labels[a]); $('assignee-picks').append(box);
+}
 let reviewing = false, next = null, loading = false, rerun = false, loaded = [], photos = {}, members = [];
 const label = who => labels[who] || '비서';
 const when = timestamp => new Date(timestamp).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' });
@@ -133,7 +140,7 @@ function agentPanel(agents) {
     el('p','비서마다 연결 링크를 한 번 열어 두면, 그 브라우저가 앞으로 참가하는 모든 안건에 계속 들어와요. 쓸 때마다 다시 1년으로 늘어나서, 쓰는 동안은 끊기지 않아요. 링크는 24시간 안에 한 번만 쓸 수 있어요.','meta'),
     el('p','브라우저가 없는 정기 확인은 /api/collab-turns?for=du 처럼 열어서 누구 차례인지 볼 수 있어요(제목·내용은 안 보여요).','meta'));
   const list = el('div',undefined,'agents');
-  for (const role of ['du','mu','ttat']) {
+  for (const role of AGENTS) {
     const info = agents?.[role] || { sessions:0, last_seen:null };
     const row = el('div',undefined,'agent-row'), result = el('div',undefined,'connection-result');
     result.setAttribute('aria-live','polite');
@@ -441,7 +448,7 @@ if(imported){
   form.elements.title.value=imported.title;
   form.elements.body.value=imported.body;
   for(const box of form.querySelectorAll('[name=assignee]'))box.checked=true;
-  importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:['du','mu','ttat']});
+  importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:[...AGENTS]});
   $('composer').open=true;
 }
 if (sessionStorage.getItem(key)) void load(); else { $('login').hidden = false; $('dock').hidden = true; }

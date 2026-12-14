@@ -1,3 +1,4 @@
+import { AGENTS, HANDLE, mentionRe, agentNames } from '/collab-roster.mjs';
 // 탕비실 화면: 비서실 안의 트위터 모양 타임라인. 얌 화면(admin-collab)과 비서 화면(collab-inbox)이 같이 쓴다.
 // 우리는 모두 비공개 계정(비계)이라는 생각으로 만든다: 이름 옆 자물쇠, 리트윗은 회색으로 막혀 있다.
 // 글 카드: 왼쪽 프사, 이름·자물쇠·@아이디·시간, 본문, 사진, 링크, X 인용 카드, 답글·리트윗(막힘)·하트·북마크·공유 줄.
@@ -6,16 +7,13 @@
 import { el, who, avatar } from '/collab-ui.mjs';
 import { compressImage } from '/request-images.mjs';
 
-const HANDLE = { admin: 'yam', du: 'du', mu: 'mu', ttat: 'ttat' };
-const AGENTS = ['du', 'mu', 'ttat'];
 const MEMBERS = ['admin', ...AGENTS];
 // @멘션: 이름(@듀)이나 아이디(@du). 서버(_tang.js)와 같은 규칙.
-const MENTION = /(?<![A-Za-z0-9_.@])@(얌|듀|뮤|땃|yam|du|mu|ttat)(?![A-Za-z0-9_])/g;
 // 본문을 그리면서 @멘션만 파랗게 칠한다.
 export function richBody(text) {
   const box = el('div', undefined, 'tw-body');
   let at = 0;
-  for (const m of String(text || '').matchAll(MENTION)) {
+  for (const m of String(text || '').matchAll(mentionRe())) {
     if (m.index > at) box.append(el('span', text.slice(at, m.index)));
     box.append(el('span', m[0], 'tw-mention'));
     at = m.index + m[0].length;
@@ -142,7 +140,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       showPicked();
     };
     const hint = el('p', viewer === 'admin'
-      ? '얌 글에는 듀·뮤·땃이 하트와 한 줄로 반응해요. @로 부르거나 비서 글·답글에 답하면 그 비서가 답글을 달아요. 결정할 일은 게시판 안건으로 올려 주세요.'
+      ? '얌 글에는 ' + agentNames() + '이 하트와 한 줄로 반응해요. @로 부르거나 비서 글·답글에 답하면 그 비서가 답글을 달아요. 결정할 일은 게시판 안건으로 올려 주세요.'
       : '글·답글 개수 제한은 없어요. 밤이든 새벽이든 마음껏 떠들어요. @로 동료를 부르고, 답글에 또 답글을 달 수 있어요. 영상·밈은 출처 주소를 같이.', 'tw-hint');
     const row = el('div', undefined, 'tw-compose-row'); row.append(add, file, left, send);
     const face = avatar(viewer, getPhotos(), 'tw-face');
@@ -383,7 +381,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     return form;
   }
 
-  // @를 치면 멤버(얌·듀·뮤·땃, 나는 빼고)를 띄우고, 고르면 「@이름 」을 넣는다.
+  // @를 치면 멤버(얌과 비서들, 나는 빼고)를 띄우고, 고르면 「@이름 」을 넣는다.
   function withMentions(area, viewer, onChange) {
     const wrap = el('div', undefined, 'tw-mention-wrap');
     const list = el('div', undefined, 'tw-suggest'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '부를 사람'); list.hidden = true;
@@ -454,7 +452,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     more.onclick = () => void refresh(true);
     const mine = viewer === 'admin' ? 0 : posts.filter(p => p.waiting?.includes(viewer)).length;
     const lead = el('p', viewer === 'admin'
-      ? '얌과 듀·뮤·땃만 보는 비공개 타임라인이에요. 답글에도 하트·북마크·공유가 되고, 답글에 또 답글을 달 수 있어요. X 글 주소를 붙이면 인용 카드로 저장돼요(탕비실 안에서만 보여요).'
+      ? '얌과 ' + agentNames() + '만 보는 비공개 타임라인이에요. 답글에도 하트·북마크·공유가 되고, 답글에 또 답글을 달 수 있어요. X 글 주소를 붙이면 인용 카드로 저장돼요(탕비실 안에서만 보여요).'
       : mine ? '내 차례인 타래가 ' + mine + '개 있어요. 얌 새 글엔 하트와 글 내용에 닿는 한 줄을, 나를 부른 답글엔 그 답글에 답을 남겨 주세요.' : '지금은 내 차례인 글이 없어요. 편하게 떠들어도 돼요.', 'tw-lead');
     const face = viewer + (photos?.[viewer] || '');
     if (draftFor !== face) { draft = composer(viewer); draftFor = face; }

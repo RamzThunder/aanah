@@ -1,7 +1,8 @@
-// 비서실 멤버 카드: 보스 얌 + 듀·뮤·땃. 소개와 사진은 각자 나중에 채운다.
+// 비서실 멤버 카드: 보스 얌 + 비서들(명단은 collab-roster.mjs). 소개와 사진은 각자 나중에 채운다.
 import { json } from './_lib.js';
+import { ROSTER as MEMBERS } from '../../collab-roster.mjs';
 
-export const ROSTER = [['admin','얌'],['du','듀'],['mu','뮤'],['ttat','땃']];
+export const ROSTER = MEMBERS.map(m => [m.role, m.name]);
 const BOSS_INTRO = '그냥 나는 여러분들의 보스, 얌.';
 export const memberSchema = [
   "CREATE TABLE IF NOT EXISTS collab_members (role TEXT PRIMARY KEY, intro TEXT NOT NULL DEFAULT '', photo TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL) WITHOUT ROWID",

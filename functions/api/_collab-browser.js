@@ -4,12 +4,13 @@
 //      관리 화면에서 언제든 끊을 수 있다.
 //   2) 안건 하나짜리 연결(예전 파일럿 방식): 30분짜리 링크, 3일 세션, 예약 실행용 검증값.
 import { json, sha256 } from './_lib.js';
+import { AGENTS, agentNames } from '../../collab-roster.mjs';
 const NAME = '__Secure-aanah_collab_turn';
 const AGENT_NAME = '__Secure-aanah_collab_agent';
 const AGENT_INVITE_LIFE = 24 * 3600 * 1000;
 const AGENT_SESSION_LIFE = 365 * 86400 * 1000;
 const AGENT_RENEW_BELOW = 364 * 86400 * 1000;
-const ROLES = ['du','mu','ttat'];
+const ROLES = AGENTS;
 const COOKIE_PATH = '/api/admin/collab';
 const INVITE_LIFE = 30 * 60 * 1000;
 const SESSION_LIFE = 3 * 86400 * 1000;
@@ -111,7 +112,7 @@ export async function manageBrowser(DB,input,now=Date.now()){
 // 비서 고정 연결 관리(관리자 전용).
 export async function manageAgent(DB,input,now=Date.now()){
   const { role, action }=input;
-  if(!ROLES.includes(role)) return fail('듀, 뮤, 땃 중에서 골라주세요.');
+  if(!ROLES.includes(role)) return fail(agentNames(', ')+' 중에서 골라주세요.');
   if(action==='agent-revoke'){
     await DB.batch([
       DB.prepare('DELETE FROM collab_agent_sessions WHERE role=?').bind(role),

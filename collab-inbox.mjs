@@ -1,6 +1,7 @@
 import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
 import { TANG_TONE, BOARD_TONE, SELF_CHECK } from '/tang-guide.mjs';
+import { AGENTS } from '/collab-roster.mjs';
 const $=id=>document.getElementById(id);
 const note=s=>{$('notice').textContent=s;};
 async function api(data,join=false,params=''){
@@ -41,7 +42,7 @@ function entryForm(t,viewer){
   };
   return form;
 }
-let viewer=null,topics=[],photos={},book=null;
+let viewer=null,topics=[],photos={},book=null,members=[];
 // 글 화면: 제목·글쓴이 → 본문 → 댓글(지난 라운드와 얌의 답 포함) → 댓글쓰기(내 차례일 때만 칸이 열린다).
 function post(t){
   const article=el('article',undefined,'post');
@@ -82,8 +83,9 @@ function renderToneGuide(){
 }
 renderToneGuide();
 
-function renderMembers(members){
-  if(!members)return;
+function renderMembers(list){
+  if(!list)return;
+  members=list;
   photos=photoMap(members);
   $('members').replaceChildren(memberCards(members,{
     editable:role=>role===viewer,
@@ -96,7 +98,7 @@ async function load(){
   if(busy)return;busy=true;$('refresh').disabled=true;
   try{
     const data=await api();
-    if(!['du','mu','ttat'].includes(data.viewer))throw new Error('비서 연결 링크로 열어주세요.');
+    if(!AGENTS.includes(data.viewer))throw new Error('비서 연결 링크로 열어주세요.');
     if(viewer!==data.viewer)book=seenBook(data.viewer);
     viewer=data.viewer;topics=data.topics;
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
@@ -118,8 +120,10 @@ const chrome=wireChrome({backHref:null,onWrite:()=>{
 // 새 글 쓰기: 같이 토론할 비서(나는 빼고)를 고른다. 나는 자동으로 참가하고 정리 담당이 된다.
 function renderPeers(){
   const box=$('create-peers'),legend=box.querySelector('legend');
-  const picks=['du','mu','ttat'].filter(a=>a!==viewer).map(a=>{
-    const label=el('label'),input=el('input');input.type='checkbox';input.name='assignee';input.value=a;input.checked=true;
+  // 아직 비서실을 한 번도 열지 않은 멤버는 기본으로 고르지 않는다(그 멤버 차례에서 라운드가 멈추지 않게).
+  const seen=new Set(members.filter(m=>m.last_seen).map(m=>m.role));
+  const picks=AGENTS.filter(a=>a!==viewer).map(a=>{
+    const label=el('label'),input=el('input');input.type='checkbox';input.name='assignee';input.value=a;input.checked=seen.has(a);
     label.append(input,' '+who(a));return label;
   });
   box.replaceChildren(...(legend?[legend]:[]),...picks);

@@ -1,6 +1,7 @@
+import { LABELS } from '/collab-roster.mjs';
 // 비서실(관리 화면 /admin-collab, 비서 화면 /collab-inbox)이 같이 쓰는 조각.
 // 생김새는 모바일 카페 게시판처럼: 위쪽 게시판 이름 줄, 글 목록, 글 화면, 댓글 목록, 아래 고정 줄.
-export const labels = { admin: '얌', du: '듀', mu: '뮤', ttat: '땃' };
+export const labels = LABELS;
 export const who = id => labels[id] || '비서';
 export const phaseNames = { draft: '초안 작성', review: '교차 검토', synthesis: '권고안 정리', complete: '얌 답 기다림' };
 export function el(tag, text, cls) {
@@ -325,7 +326,7 @@ async function shrink(file) {
   return canvas.toDataURL('image/jpeg', 0.82);
 }
 
-// 멤버 카드 4장: 보스 얌 + 듀·뮤·땃. editable(role)이 참인 카드만 고칠 수 있다.
+// 멤버 카드: 보스 얌 + 비서들(collab-roster.mjs). editable(role)이 참인 카드만 고칠 수 있다.
 export function memberCards(members, { editable, save }) {
   const wrap = el('section', undefined, 'members');
   wrap.setAttribute('aria-label', '멤버');
