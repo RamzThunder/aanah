@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 
 const html = readFileSync(new URL("./tools/vacation-plan.html", import.meta.url), "utf8");
 const script = html.split("<script>")[1].split("</script>")[0];
-const setup = new Function("document", "localStorage",
+const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
-  "\nreturn { initialRotation, regenerateTeachers, loadSavedSettings };");
+  script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
+  "\nreturn { initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -82,4 +83,51 @@ test("기존 이어받기 설정이 꺼져 있어도 28번부터 여름 미근�
     new Set(), new Map(), new Map());
   assert.deepEqual([...result.assignments.values()].flat().map(person => person.no),
     [28, 29, 31, 33, 34, 3, 27, 30, 32]);
+});
+
+function januarySchedule(priority, { end = 6, start = new Date(2027, 0, 4), perDay = 1,
+  unavailable = new Map(), fixed = new Map(), pinned = new Map() } = {}) {
+  const { initialRotation, regenerateTeachers } = planner();
+  const { queue, previousCounts } = initialRotation(staff, "winter");
+  const result = regenerateTeachers(queue, unavailable, perDay, start, new Date(2027, 0, end),
+    new Set(), fixed, pinned, new Set(priority), previousCounts);
+  return names([...result.assignments.values()].flat());
+}
+
+test("1월 우선은 여름 미근무자부터 적용하고 한 바퀴 안에 중복 배정하지 않는다", () => {
+  assert.deepEqual(januarySchedule(["나", "가"], { end: 7 }), ["나", "라", "가", "다"]);
+  assert.deepEqual(januarySchedule(["가"], { end: 5 }), ["라", "나"]);
+  assert.deepEqual(januarySchedule(["라", "나"]), ["라", "나", "다"]);
+});
+
+test("12월에는 같은 그룹의 일반 근무자가 먼저이고 1월에 우선 대상자가 온다", () => {
+  assert.deepEqual(januarySchedule(["라"], { start: new Date(2026, 11, 31), end: 1 }), ["나", "라"]);
+});
+
+test("오전 제외자는 오후에, 이후 고정 근무자는 고정된 날에만 배정한다", () => {
+  const unavailable = new Map([["2027-1-4", new Map([["나", new Set(["am"])]])]]);
+  assert.deepEqual(januarySchedule(["나"], { perDay: 2, end: 4, unavailable }), ["라", "나"]);
+  const fixed = new Map([["2027-1-5", [staff[3]]]]);
+  const pinned = new Map([["2027-1-5", new Set([0])]]);
+  assert.deepEqual(januarySchedule(["라"], { fixed, pinned }), ["나", "라", "다"]);
+});
+
+test("1월 선택은 검색과 드라이브 복원 후 유지하며 다른 해와 여름에는 적용하지 않는다", () => {
+  const store = new Map();
+  const app = setup({}, { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key) }, {});
+  const january = year => app.januarySettings(new Date(year - 1, 11, 31), new Date(year, 1, 28), staff);
+  const selected = january(2027);
+  selected.names.add("나").add("라");
+  app.saveJanuarySettings(selected);
+  const saved = app.driveBuild();
+  store.clear();
+  app.driveApply(saved);
+  assert.deepEqual([...january(2027).names], ["나", "라"]);
+  assert.equal(january(2028).names.size, 0);
+  const roster = app.renderRoster(staff, "라", new Map(), new Set(), "winter", january(2027));
+  assert.match(roster, /data-jan-name="라"[^>]*checked/);
+  assert.doesNotMatch(roster, /data-jan-name="나"/);
+  const july = app.januarySettings(new Date(2027, 6, 1), new Date(2027, 6, 30), staff);
+  assert.doesNotMatch(app.renderRoster(staff, "", new Map(), new Set(), "summer", july), /data-jan-name/);
 });

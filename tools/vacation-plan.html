@@ -230,6 +230,11 @@
       cursor: grab;
       text-align: left;
     }
+    .jan-option { grid-row: 2; grid-column: 3 / -1; justify-self: end; display: flex; gap: 3px; align-items: center; margin: 0; cursor: pointer; color: #155e75; font-size: 11px; }
+    .staff-card:has(.jan-option) .staff-role { grid-column: 3 / -1; justify-self: end; }
+    .staff-card:has(.jan-option) .staff-counts { grid-row: 2; grid-column: 1 / 3; }
+    .jan-option input { margin: 0; accent-color: #087990; }
+    .staff-card:has(.jan-option input:checked) { border-color: #087990; background: #effbfc; }
     .staff-card:hover {
       border-color: var(--accent);
       background: #eef6fd;
@@ -875,6 +880,7 @@
     const dec = new TextDecoder("utf-8");
     const SETTINGS_KEY = "vacationPlanSettings";
     const MANUAL_UNAVAILABLE_KEY = "vacationPlanManualUnavailable";
+    const JANUARY_KEY = "vacationPlanJanuaryPriority";
     const SEMESTER_EXCLUSION_KEY = "vacationPlanSemesterExclusion";
     const PINNED_ASSIGNMENTS_KEY = "vacationPlanPinnedAssignments";
     const ASSIGNMENTS_SNAPSHOT_KEY = "vacationPlanAssignmentsSnapshot";
@@ -1095,6 +1101,19 @@
       writeJsonStorage(MANUAL_UNAVAILABLE_KEY, raw);
     }
 
+    function januarySettings(start, end, staff) {
+      const year = eachDay(start, end).find(day => day.getMonth() === 0)?.getFullYear();
+      const saved = readJsonStorage(JANUARY_KEY, {})[year];
+      const names = new Set(staff.filter(person => Array.isArray(saved) && saved.includes(person.name)).map(person => person.name));
+      return { year, names };
+    }
+
+    function saveJanuarySettings({ year, names }) {
+      const saved = readJsonStorage(JANUARY_KEY, {});
+      saved[year] = [...names];
+      writeJsonStorage(JANUARY_KEY, saved);
+    }
+
     function loadSemesterExclusions(type) {
       const raw = readJsonStorage(SEMESTER_EXCLUSION_KEY, {});
       return new Set(Array.isArray(raw[type]) ? raw[type] : []);
@@ -1244,9 +1263,9 @@
       const note = counts.size ? ` · ${previous.label || "이전 휴가"} 미배정 ${unassigned.length}명 우선`
         : previousVacationTypes(type).length ? " · 이전 방학 근무 기록 없음" : "";
       const startText = queue.length
-        ? `시작 순번 ${startNo}번${note}\n첫 대기자 ${queue[0].no}번 ${queue[0].name}`
+        ? `시작 순번 ${startNo}번${note}\n기본 순번 첫 대기자 ${queue[0].no}번 ${queue[0].name}`
         : "순번 대상 없음";
-      return { queue, startText };
+      return { queue, startText, previousCounts: counts };
     }
 
     function saveVacationRecord() {
@@ -1815,11 +1834,17 @@
       return assignments;
     }
 
-    function regenerateTeachers(staff, unavailableByDay, teachersPerDay, vacationStart, vacationEnd, holidays, currentAssignments, pinnedSlots) {
+    function regenerateTeachers(staff, unavailableByDay, teachersPerDay, vacationStart, vacationEnd, holidays, currentAssignments, pinnedSlots, januaryNames = new Set(), previousCounts = new Map()) {
       const assignments = new Map();
       if (!staff.length) return { assignments, counts: new Map(), nextStaff: null };
       // 근무 제외로 건너뛴 사람은 다음 근무 가능일까지 대기 순서를 유지한다.
       const queue = [...staff];
+      // 이미 고정된 사람을 1월 우선 대상으로 다시 뽑지 않는다.
+      const scheduled = new Set();
+      for (const [key, slots] of pinnedSlots) {
+        for (const slot of slots) scheduled.add(personName(currentAssignments.get(key)?.[slot]));
+      }
+      const preferJanuary = staff.some(person => januaryNames.has(person.name));
 
       for (const day of eachDay(vacationStart, vacationEnd)) {
         const key = ymd(day);
@@ -1845,17 +1870,32 @@
           for (let slot = 0; slot < teachersPerDay; slot++) {
             if (people[slot]) continue;
             let candidateIndex = -1;
+            const january = day.getMonth() === 0;
+            const december = day.getMonth() === 11;
+            // 이전 방학 근무 여부와 이번 순환 차례가 같은 사람 사이에서만 월 선호를 반영한다.
+            let bestScore = Infinity;
             for (let i = 0; i < queue.length; i++) {
               const candidate = queue[i];
               if (isUnavailableForSlot(unavailableByDay, key, candidate.name, slotKeyForIndex(slot, teachersPerDay))) continue;
               if (!isAdmin(candidate) && people.some((item) => personName(item) === candidate.name)) continue;
-              candidateIndex = i;
-              break;
+              if (!preferJanuary || (!january && !december)) {
+                candidateIndex = i;
+                break;
+              }
+              const score = scheduled.has(candidate.name) ? 4 :
+                (previousCounts.has(candidate.name) ? 2 : 0) +
+                Number(januaryNames.has(candidate.name) !== january);
+              if (score < bestScore) {
+                bestScore = score;
+                candidateIndex = i;
+                if (!score) break;
+              }
             }
             if (candidateIndex === -1) continue;
             const [person] = queue.splice(candidateIndex, 1);
             queue.push(person);
             people[slot] = { ...person };
+            scheduled.add(person.name);
           }
         }
 
@@ -1946,6 +1986,7 @@
         sourceUnavailableByDay: cloneUnavailableByDay(sourceUnavailableByDay),
         manualUnavailableByName,
         semesterExcludedNames: semesterExcludedNames || new Set(),
+        january: januarySettings(vacationStart, vacationEnd, staff),
         unavailableByDay,
         assignments: cloneAssignments(assignments),
         pinnedSlots: clonePinnedSlots(pinnedSlots),
@@ -2055,7 +2096,7 @@
       refreshInteractiveOutput();
     }
 
-    function renderRoster(staff, filter = "", countsByName = new Map(), semesterExcludedNames = new Set(), vacationType = "") {
+    function renderRoster(staff, filter = "", countsByName = new Map(), semesterExcludedNames = new Set(), vacationType = "", january = null) {
       const keyword = norm(filter);
       const currentShortLabel = vacationShortLabel(vacationType);
       const rows = staff.filter((person) => {
@@ -2072,12 +2113,13 @@
           .concat([...vacationCounts.entries()].map(([type, count]) =>
             `<span class="staff-count staff-count-${type}">${escapeHtml(vacationShortLabel(type))} ${count}회</span>`
           )).join("");
-        return `<button class="staff-card${admin}" draggable="true" data-staff-name="${escapeAttr(person.name)}" type="button">
+        return `<div class="staff-card${admin}" draggable="true" data-staff-name="${escapeAttr(person.name)}">
           <span class="staff-no">${person.no}</span>
           <span class="staff-name">${escapeHtml(person.name)}</span>
           <span class="staff-role">${escapeHtml(person.role || "-")}</span>
+          ${january?.year ? `<label class="jan-option"><input type="checkbox" data-jan-name="${escapeAttr(person.name)}" aria-label="${escapeAttr(person.name)} 1월 우선"${january.names.has(person.name) ? " checked" : ""}>1월 우선</label>` : ""}
           <span class="staff-counts">${excludedBadge}${countBadges}</span>
-        </button>`;
+        </div>`;
       }).join("");
       return rows || `<p class="hint">검색 결과가 없습니다.</p>`;
     }
@@ -2162,9 +2204,10 @@
           </div>
           <div class="roster-tools">
             <input id="staffSearch" class="search-input" type="text" value="${escapeAttr(latestState.filter)}" placeholder="이름, 직위, 교과 검색">
-            <p class="hint">이름을 드래그하거나 선택한 뒤 날짜 칸을 클릭하세요. 교장/교감은 같은 이름을 여러 번 넣을 수 있습니다.</p>
+            ${latestState.january.year ? `<p class="hint">1월 우선 <strong id="janCount">${latestState.january.names.size}</strong>명 · 여러 명을 체크한 뒤 ‘순번 생성’을 누르세요. 이전 방학 미근무자가 먼저입니다.</p>` : ""}
+            <p class="hint">이름을 날짜 칸으로 드래그해 배정하세요.</p>
           </div>
-          <div id="staffList" class="staff-list">${renderRoster(latestState.staff, latestState.filter, rosterCounts, latestState.semesterExcludedNames, latestState.vacationType)}</div>
+          <div id="staffList" class="staff-list">${renderRoster(latestState.staff, latestState.filter, rosterCounts, latestState.semesterExcludedNames, latestState.vacationType, latestState.january)}</div>
         </section>
         <section class="panel">
           <div class="panel-head">
@@ -2387,6 +2430,7 @@
           <button id="closeManualUnavailableBtn" class="secondary dialog-close-btn" type="button">닫기</button>
         </div>
         <div class="dialog-actions-top">
+          ${eachDay(state.vacationStart, state.vacationEnd).some(day => day.getMonth() === 1) ? '<button id="selectFebruaryBtn" class="secondary" type="button">2월 전체 선택</button>' : ""}
           <button id="selectAllManualUnavailableBtn" class="secondary" type="button">전체 선택</button>
           <button id="clearManualUnavailableBtn" class="secondary" type="button">선택 교직원 제외일 지우기</button>
           <button id="semesterExcludeBtn" class="secondary${isSemesterExcluded ? " danger-toggle" : ""}" type="button">${isSemesterExcluded ? `이번 학기(${shortLabel}) 제외 해제` : `이번 학기(${shortLabel}) 근무 제외`}</button>
@@ -2647,7 +2691,7 @@
         ? latestState.staff
         : latestState.staff.filter((person) => !isAdmin(person));
       const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
-      const { queue, startText } = initialRotation(rotationStaff, latestState.vacationType);
+      const { queue, startText, previousCounts } = initialRotation(rotationStaff, latestState.vacationType);
       const { assignments, nextStaff, queueNames } = regenerateTeachers(
         queue,
         latestState.unavailableByDay,
@@ -2656,15 +2700,23 @@
         latestState.vacationEnd,
         latestState.holidays,
         latestState.assignments,
-        latestState.pinnedSlots
+        latestState.pinnedSlots,
+        latestState.january.names,
+        previousCounts
       );
+      const pending = new Set(latestState.january.names);
+      for (const [key, people] of assignments) {
+        if (parseYmd(key).getMonth() === 0) people.forEach(person => pending.delete(personName(person)));
+      }
+      const janNote = latestState.january.names.size
+        ? `\n1월 우선 ${latestState.january.names.size}명 중 ${latestState.january.names.size - pending.size}명 1월 배정${pending.size ? "\n1월 미배정 · " + [...pending].join(", ") : ""}` : "";
       latestState.assignments = assignments;
       latestState.teachersPerDay = teachersPerDay;
       latestState.nextStaff = nextStaff;
       latestState.nextQueueNames = queueNames;
       refreshInteractiveOutput();
       const fixedCount = [...latestState.pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0);
-      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.\n${startText}\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
+      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.\n${startText}${janNote}\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
     }
 
     function saveCurrentStateToBrowser() {
@@ -2689,6 +2741,7 @@
         inputCache: readJsonStorage(INPUT_CACHE_KEY, {}),
         manualActivities: readJsonStorage(MANUAL_ACTIVITIES_KEY, {}),
         manualUnavailable: readJsonStorage(MANUAL_UNAVAILABLE_KEY, {}),
+        januaryPriority: readJsonStorage(JANUARY_KEY, {}),
         semesterExclusion: readJsonStorage(SEMESTER_EXCLUSION_KEY, {}),
         pinnedAssignments: readJsonStorage(PINNED_ASSIGNMENTS_KEY, {}),
         assignmentsSnapshot: readJsonStorage(ASSIGNMENTS_SNAPSHOT_KEY, {}),
@@ -2724,6 +2777,7 @@
       inputCache: INPUT_CACHE_KEY,
       manualActivities: MANUAL_ACTIVITIES_KEY,
       manualUnavailable: MANUAL_UNAVAILABLE_KEY,
+      januaryPriority: JANUARY_KEY,
       semesterExclusion: SEMESTER_EXCLUSION_KEY,
       pinnedAssignments: PINNED_ASSIGNMENTS_KEY,
       assignmentsSnapshot: ASSIGNMENTS_SNAPSHOT_KEY,
@@ -2774,12 +2828,21 @@
 
     function bindInteractiveEvents() {
       const preview = $("preview");
+      $("staffList")?.addEventListener("change", (event) => {
+        const name = event.target.dataset.janName;
+        if (!name) return;
+        const january = latestState.january;
+        if (event.target.checked) january.names.add(name);
+        else january.names.delete(name);
+        saveJanuarySettings(january);
+        $("janCount").textContent = january.names.size;
+      });
       const search = $("staffSearch");
       if (search) {
         search.addEventListener("input", (event) => {
           latestState.filter = event.target.value;
           const list = $("staffList");
-          if (list) list.innerHTML = renderRoster(latestState.staff, latestState.filter, vacationCountsByName(latestState.staff, latestState.assignments, latestState.vacationType), latestState.semesterExcludedNames, latestState.vacationType);
+          if (list) list.innerHTML = renderRoster(latestState.staff, latestState.filter, vacationCountsByName(latestState.staff, latestState.assignments, latestState.vacationType), latestState.semesterExcludedNames, latestState.vacationType, latestState.january);
           bindRosterDragEvents();
         });
       }
@@ -2822,6 +2885,11 @@
       $("manualUnavailableStaff")?.addEventListener("change", (event) => {
         selectedStaffName = event.target.value;
         rerenderManualUnavailableDates();
+      });
+      $("selectFebruaryBtn")?.addEventListener("click", () => {
+        document.querySelectorAll("input[name='manualUnavailableSlot']").forEach(input => {
+          if (parseYmd(input.value.split("|")[0]).getMonth() === 1) input.checked = true;
+        });
       });
       $("selectAllManualUnavailableBtn")?.addEventListener("click", () => {
         document.querySelectorAll("input[name='manualUnavailableSlot']").forEach((input) => {
@@ -3408,7 +3476,7 @@
     // 선생님 본인 드라이브의 「평가 도구 모음」 폴더에 JSON 파일 하나로 저장한다.
     // 드라이브 파일 내용은 설정 백업과 같은 localStorage 항목들이다.
     const DRIVE_PULLED_KEY = "vacationPlanDrivePulled";
-    const DRIVE_CONTENT_FIELDS = ["inputCache", "manualActivities", "manualUnavailable", "semesterExclusion", "pinnedAssignments", "assignmentsSnapshot", "vacationRecords", "swapHistory"];
+    const DRIVE_CONTENT_FIELDS = ["inputCache", "manualActivities", "manualUnavailable", "semesterExclusion", "januaryPriority", "pinnedAssignments", "assignmentsSnapshot", "vacationRecords", "swapHistory"];
 
     function driveBuild() {
       const data = { version: 1 };
