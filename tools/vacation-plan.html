@@ -843,10 +843,7 @@
         <input id="excludeNonTeachers" type="checkbox" checked>
         교사가 아닌 직원(실무사·주무관 등)은 명렬에서 빼기
       </label>
-      <label class="check">
-        <input id="continueFromPrevious" type="checkbox" checked>
-        시작 순번부터 이전 휴가 미배정자 우선 배정
-      </label>
+      <p class="hint">입력한 시작 순번부터 이전 방학 미근무자를 먼저 배정합니다. 자리가 남으면 같은 시작 순번부터 이전 근무자를 배정합니다.</p>
 
       <button id="generateBtn">계획서 생성</button>
       <button id="printBtn" class="secondary" disabled>인쇄 / PDF 저장</button>
@@ -938,7 +935,6 @@
       if (saved.teachersPerDay) $("teachersPerDay").value = saved.teachersPerDay;
       $("includeAdmin").checked = Boolean(saved.includeAdmin);
       $("excludeNonTeachers").checked = saved.excludeNonTeachers !== false;
-      $("continueFromPrevious").checked = saved.continueFromPrevious !== false;
       applyVacationDateSettings($("vacationType").value);
     }
 
@@ -951,8 +947,7 @@
         startNo: $("startNo").value,
         teachersPerDay: $("teachersPerDay").value,
         includeAdmin: $("includeAdmin").checked,
-        excludeNonTeachers: $("excludeNonTeachers").checked,
-        continueFromPrevious: $("continueFromPrevious").checked
+        excludeNonTeachers: $("excludeNonTeachers").checked
       });
       saveCurrentVacationDateSettings();
     }
@@ -1237,7 +1232,7 @@
     }
 
     function initialRotation(staff, type) {
-      const previous = $("continueFromPrevious").checked ? findPreviousVacationRecord(type) : null;
+      const previous = findPreviousVacationRecord(type);
       const startNo = Number($("startNo").value || 3);
       const startIndex = Math.max(0, staff.findIndex((person) => person.no >= startNo));
       const ordered = [...staff.slice(startIndex), ...staff.slice(0, startIndex)];
@@ -1246,7 +1241,8 @@
       const unassigned = ordered.filter((person) => !counts.has(person.name));
       const assigned = ordered.filter((person) => counts.has(person.name));
       const queue = [...unassigned, ...assigned];
-      const note = counts.size ? ` · ${previous.label || "이전 휴가"} 미배정 ${unassigned.length}명 우선` : "";
+      const note = counts.size ? ` · ${previous.label || "이전 휴가"} 미배정 ${unassigned.length}명 우선`
+        : previousVacationTypes(type).length ? " · 이전 방학 근무 기록 없음" : "";
       const startText = queue.length
         ? `시작 순번 ${startNo}번${note}\n첫 대기자 ${queue[0].no}번 ${queue[0].name}`
         : "순번 대상 없음";
@@ -3397,7 +3393,7 @@
       }
     }
     $("clearSwapHistoryBtn")?.addEventListener("click", clearSwapHistory);
-    ["vacationType", "vacationStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "excludeNonTeachers", "continueFromPrevious"].forEach((id) => {
+    ["vacationType", "vacationStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "excludeNonTeachers"].forEach((id) => {
       const input = $(id);
       input?.addEventListener(id === "holidays" ? "input" : "change", () => {
         if (id === "vacationType") applyVacationDateSettings($("vacationType").value);

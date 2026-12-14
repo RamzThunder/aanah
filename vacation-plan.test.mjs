@@ -6,15 +6,15 @@ const html = readFileSync(new URL("./tools/vacation-plan.html", import.meta.url)
 const script = html.split("<script>")[1].split("</script>")[0];
 const setup = new Function("document", "localStorage",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
-  "\nreturn { initialRotation, regenerateTeachers };");
+  "\nreturn { initialRotation, regenerateTeachers, loadSavedSettings };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
   nextNo: 1, nextName: "가", nextQueue: ["가", "라", "다", "나"],
   assignments: { "2026-7-20": { 0: staff[0], 1: staff[2] } }
 };
-function planner(records = { summer }, checked = true, value = "3") {
-  return setup({ getElementById: () => ({ checked, value }) },
+function planner(records = { summer }, value = "3") {
+  return setup({ getElementById: () => ({ value }) },
     { getItem: key => key === "vacationPlanRecords" ? JSON.stringify(records) : null });
 }
 const names = people => people.map(person => person.name);
@@ -46,10 +46,8 @@ test("학기말에는 다음 번호가 없어도 겨울 배정 기록을 우선�
   assert.deepEqual(names(queue), ["다", "가", "라", "나"]);
 });
 
-test("미배정자 우선 설정을 끄거나 기록이 없으면 지정 번호부터 시작한다", () => {
-  for (const app of [planner({ summer }, false), planner({})]) {
-    assert.deepEqual(names(app.initialRotation(staff, "winter").queue), ["다", "라", "가", "나"]);
-  }
+test("이전 방학 기록이 없으면 지정 번호부터 시작한다", () => {
+  assert.deepEqual(names(planner({}).initialRotation(staff, "winter").queue), ["다", "라", "가", "나"]);
 });
 
 test("첫날 근무가 불가능한 미배정자는 다음 날 기배정자보다 먼저 배정한다", () => {
@@ -62,6 +60,26 @@ test("첫날 근무가 불가능한 미배정자는 다음 날 기배정자보�
 });
 
 test("시작 번호를 2번으로 바꾸면 저장된 대기 순서보다 2번이 우선한다", () => {
-  const { queue } = planner({ summer }, true, "2").initialRotation(staff, "winter");
+  const { queue } = planner({ summer }, "2").initialRotation(staff, "winter");
   assert.deepEqual(names(queue), ["나", "라", "다", "가"]);
+});
+
+test("기존 이어받기 설정이 꺼져 있어도 28번부터 여름 미근무자를 먼저 배정한다", () => {
+  const roster = [3, 27, 28, 29, 30, 31, 32, 33, 34].map(no => ({ no, name: String(no) }));
+  const saved = {
+    vacationPlanSettings: { vacationType: "winter", startNo: "28", continueFromPrevious: false },
+    vacationPlanRecords: { summer: {
+      nextNo: 3, nextName: "3", assignments: { day: { 0: { name: "30" }, 1: { name: "32" } } }
+    } }
+  };
+  const inputs = {};
+  const app = setup({ getElementById: id => inputs[id] ??= {} },
+    { getItem: key => JSON.stringify(saved[key]) });
+  app.loadSavedSettings();
+  const { queue, startText } = app.initialRotation(roster, inputs.vacationType.value);
+  assert.match(startText, /시작 순번 28번/);
+  const result = app.regenerateTeachers(queue, new Map(), 1, new Date(2026,11,14), new Date(2026,11,24),
+    new Set(), new Map(), new Map());
+  assert.deepEqual([...result.assignments.values()].flat().map(person => person.no),
+    [28, 29, 31, 33, 34, 3, 27, 30, 32]);
 });
