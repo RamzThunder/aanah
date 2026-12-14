@@ -82,6 +82,16 @@ function renderToneGuide(){
   box.replaceChildren(...[TANG_TONE,BOARD_TONE,SELF_CHECK].map(t=>{const p=document.createElement('p');p.className='meta';p.textContent=t;return p;}));
 }
 renderToneGuide();
+// 얌이 확정한 안건: 내가 참가하지 않은 안건도 여기서 다 본다(모든 비서 공통). 새로 확정되면 자동으로 늘어난다.
+function renderDecisions(list){
+  const box=$('decided-list');if(!box)return;
+  if(!list?.length){box.replaceChildren(el('p','아직 확정된 안건이 없어요.','meta'));return;}
+  box.replaceChildren(...list.map(d=>{
+    const item=el('div',undefined,'decided');
+    item.append(el('p',d.title,'part'),el('p',d.decision,'body'),el('p','확정 '+new Date(d.decided_at).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'}),'meta'));
+    return item;
+  }));
+}
 
 function renderMembers(list){
   if(!list)return;
@@ -104,6 +114,7 @@ async function load(){
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
     note(who(viewer)+'로 연결됐어요. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
     renderMembers(data.members);
+    renderDecisions(data.decisions);
     renderPeers();
     renderView();
     void tang.refresh();
