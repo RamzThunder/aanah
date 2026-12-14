@@ -253,3 +253,4 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tw-fold:hover{text-decoration:underline}
 .tw-fold.tw-mine{font-weight:600}
 .tw-reply-form{margin:4px 0 10px;border:1px solid var(--tw-line);border-radius:12px;padding:6px 10px}
+.decided{padding:8px 0;border-top:1px solid var(--line)}.decided:first-child{border-top:0}.decided .part{margin:0}

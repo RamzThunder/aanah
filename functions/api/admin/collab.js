@@ -175,6 +175,11 @@ async function handle(context) {
           status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round ? 'waiting' : 'ready' };
       });
       const body = { viewer, topics, members: await loadMembers(DB), next_before: results.length > shown.length ? shown.at(-1).id : null };
+      // 얌이 확정한 안건은 참가하지 않은 비서(새로 온 멤버 포함)도 공통 안내로 본다. 휴지통에 있는 글은 뺀다.
+      if (!roleScope?.topic_id) {
+        const { results: decided } = await DB.prepare('SELECT t.id,t.title,t.decision,t.decided_at FROM collab_topics t WHERE t.decision IS NOT NULL AND ' + notTrashed('t') + ' ORDER BY t.decided_at DESC, t.id DESC LIMIT 30').all();
+        body.decisions = decided;
+      }
       if (viewer === 'admin') { body.agents = await agentSummary(DB); body.trash = await loadTrash(DB); }
       return ok(body);
     }

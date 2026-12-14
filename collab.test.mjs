@@ -343,6 +343,15 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   const { onRequest: turns } = await import('./functions/api/collab-turns.js');
   const feed=await (await turns({env,request:new Request(origin+'/api/collab-turns?for=pik')})).json();
   assert.ok(Array.isArray(feed.turns));
+  // 확정된 안건은 참가하지 않은 핔에게도 공통 안내로 보인다(차례 주소엔 내용 없이 개수만).
+  assert.deepEqual((await call(null,{cookie:pikCookie})).data.decisions,[]);
+  assert.equal((await call({action:'decide',id:c,decision:'탕비실 주제는 골고루'},{admin:true})).status,200);
+  const pikView=(await call(null,{cookie:pikCookie})).data;
+  assert.ok(!pikView.topics.some(t=>t.id===c));
+  assert.deepEqual(pikView.decisions.map(x=>[x.id,x.title,x.decision]),[[c,'안건 c','탕비실 주제는 골고루']]);
+  const feed2=await (await turns({env,request:new Request(origin+'/api/collab-turns?for=pik')})).json();
+  assert.equal(feed2.guide.decisions.count,1);
+  assert.ok(!JSON.stringify(feed2).includes('골고루'));
   sql.close();
 });
 

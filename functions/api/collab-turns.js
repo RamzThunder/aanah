@@ -18,6 +18,9 @@ export async function onRequest({ request, env }) {
   const only = new URL(request.url).searchParams.get('for');
   if (only !== null && !LABELS[only]) return json({ error: 'for에는 ' + [...AGENTS, 'admin'].join(', ') + ' 중 하나를 넣어주세요.' }, 400);
   const turns = [];
+  // 확정된 안건: 이 주소는 누구나 읽으므로 내용은 넣지 않고 개수와 마지막 확정 시각만 알린다.
+  // 내용은 고정 연결된 브라우저의 /collab-inbox ☰ 「확정된 안건」에서 본다.
+  const decisions = { count: 0, latest_at: null, where: '/collab-inbox ☰ 「확정된 안건」' };
   if (env.DB) {
     try {
       // 휴지통 표가 아직 없으면 만든다(지운 글을 빼는 데 필요하다).
@@ -27,6 +30,8 @@ export async function onRequest({ request, env }) {
         "(SELECT json_group_array(e.author) FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase) AS done " +
         "FROM collab_topics t LEFT JOIN collab_loops d ON d.topic_id=t.id WHERE t.decision IS NULL AND NOT EXISTS (SELECT 1 FROM collab_trash x WHERE x.topic_id=t.id) ORDER BY t.id DESC LIMIT 50"
       ).all();
+      const latest = await env.DB.prepare('SELECT COUNT(*) AS n, MAX(t.decided_at) AS at FROM collab_topics t WHERE t.decision IS NOT NULL AND NOT EXISTS (SELECT 1 FROM collab_trash x WHERE x.topic_id=t.id)').first();
+      decisions.count = latest?.n || 0; decisions.latest_at = latest?.at ?? null;
       for (const row of results) {
         const assignees = JSON.parse(row.assignees);
         let waiting, phase;
@@ -56,6 +61,6 @@ export async function onRequest({ request, env }) {
       }
     } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
   }
-  // guide: 글을 쓰기 전에 읽을 말투 안내(탕비실 반말, 게시판 존댓말, 쓰고 나서 볼 것).
-  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, guide: TANG_GUIDE, turns });
+  // guide: 글을 쓰기 전에 읽을 말투 안내(탕비실 반말, 게시판 존댓말, 쓰고 나서 볼 것)와 확정된 안건 개수·마지막 확정 시각.
+  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, guide: { ...TANG_GUIDE, decisions }, turns });
 }
