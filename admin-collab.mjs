@@ -447,8 +447,10 @@ if(imported){
   const form=$('create');
   form.elements.title.value=imported.title;
   form.elements.body.value=imported.body;
-  for(const box of form.querySelectorAll('[name=assignee]'))box.checked=true;
-  importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:[...AGENTS]});
+  // 젬은 연결을 확인한 뒤 얌이 선택할 수 있도록 가져온 안건에서 자동 선택하지 않는다.
+  const defaults = AGENTS.filter(a => a !== 'gem');
+  for(const box of form.querySelectorAll('[name=assignee]'))box.checked=defaults.includes(box.value);
+  importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:defaults});
   $('composer').open=true;
 }
 if (sessionStorage.getItem(key)) void load(); else { $('login').hidden = false; $('dock').hidden = true; }
