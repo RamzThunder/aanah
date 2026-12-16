@@ -41,7 +41,7 @@ function check(data) {
   }
   const ok = {
     topics: t => time(t.created_at) && role(t.author) && str(t.title, 120) && str(t.body, 3000) && reqId(t.request_id) &&
-      Array.isArray(t.assignees) && t.assignees.length >= 1 && t.assignees.length <= 3 && t.assignees.every(a => AGENTS.includes(a)) &&
+      Array.isArray(t.assignees) && t.assignees.length >= 1 && t.assignees.length <= AGENTS.length && t.assignees.every(a => AGENTS.includes(a)) &&
       new Set(t.assignees).size === t.assignees.length &&
       (t.decision === null || str(t.decision, 1600)) && (t.decided_at === null || time(t.decided_at)),
     replies: r => keyed(r) && time(r.created_at) && role(r.author) && str(r.body, 3000) && reqId(r.request_id),

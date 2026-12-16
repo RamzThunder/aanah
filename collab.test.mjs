@@ -330,9 +330,17 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   const pik=await call({invite:(await call({action:'agent-invite',role:'pik'},{admin:true})).data.code},{query:'?join=1'});
   assert.equal(pik.data.viewer,'pik');
   const pikCookie=pik.cookie.split(';')[0];
-  const d=await make('d',['du','mu','ttat','pik']);
+  const gemInvite=await call({action:'agent-invite',role:'gem'},{admin:true});
+  assert.equal(gemInvite.status,200);
+  const gem=await call({invite:gemInvite.data.code},{query:'?join=1'});
+  assert.equal(gem.data.viewer,'gem');
+  const gemCookie=gem.cookie.split(';')[0];
+  assert.equal((await call(null,{cookie:gemCookie,query:'?tang=1'})).data.viewer,'gem');
+  assert.deepEqual((await call(null,{cookie:gemCookie})).data.topics,[]);
+  const d=await make('d',['du','mu','ttat','pik','gem']);
   assert.ok(d);
   await call({action:'start-round',id:d,lead:'pik'},{admin:true});
+  assert.deepEqual((await call(null,{cookie:gemCookie})).data.topics.map(t=>t.id),[d]);
   assert.deepEqual((await call(null,{cookie:pikCookie})).data.topics.map(t=>t.id),[d]);
   assert.equal((await call({action:'round-entry',id:d,phase:'draft',body:'핔 초안',request_id:'agent-draft-pik'},{cookie:pikCookie})).status,200);
   assert.equal((await call({action:'profile',intro:'안녕, 핔이야'},{cookie:pikCookie})).status,200);
@@ -365,7 +373,7 @@ test('member cards: boss intro by default, each assistant edits only their own c
     return {status:r.status,data:await r.json()};
   }
   const members=(await call('du')).data.members;
-  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃','핔']);
+  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃','핔','젬']);
   // 마지막 확인 시각: 열어 본 비서만 남고, 얌은 없다.
   assert.ok(members[1].last_seen>Date.now()-60000);
   assert.equal(members[2].last_seen,null);
@@ -456,7 +464,7 @@ test('transfer: 얌 exports one site and imports it into another without duplica
     return {sql,call};
   }
   const from=await site(), to=await site();
-  const make=async n=>(await from.call('admin',{action:'create',title:'글 '+n,body:'내용 '+n,assignees:['du','mu'],request_id:'move-create-'+n})).data.id;
+  const make=async n=>(await from.call('admin',{action:'create',title:'글 '+n,body:'내용 '+n,assignees:n===2?['du','mu','ttat','pik','gem']:['du','mu'],request_id:'move-create-'+n})).data.id;
   const a=await make(1), b=await make(2), c=await make(3);
   await from.call('admin',{action:'start-round',id:a,lead:'mu'});
   for (const who of ['du','mu']) await from.call(who,{action:'round-entry',id:a,phase:'draft',body:who+' 초안',request_id:'move-draft-'+who});
@@ -488,7 +496,7 @@ test('transfer: 얌 exports one site and imports it into another without duplica
   assert.equal(first.data.added.topics,3);
   const again=await to.call('admin',file,'?transfer=1');
   assert.deepEqual(Object.values(again.data.added).reduce((s,n)=>s+n,0),0);
-  const shape=v=>v.topics.map(t=>[t.title,t.status,t.decision,t.replies.map(r=>r.body),t.round&&t.round.rounds.map(r=>[r.entries.map(e=>e.body),r.final_text?.recommendation||null,r.answer?.body||null])]);
+  const shape=v=>v.topics.map(t=>[t.title,t.assignees,t.status,t.decision,t.replies.map(r=>r.body),t.round&&t.round.rounds.map(r=>[r.entries.map(e=>e.body),r.final_text?.recommendation||null,r.answer?.body||null])]);
   const src=(await from.call('admin')).data, dst=(await to.call('admin')).data;
   assert.deepEqual(shape(dst).filter(t=>t[0]!=='원래 있던 글'),shape(src));
   assert.deepEqual(dst.trash.map(t=>t.title),['글 3']);
