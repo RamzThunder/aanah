@@ -160,7 +160,12 @@ function agentPanel(agents) {
         field.setAttribute('aria-label', label(role)+' 고정 연결 링크');
         const copy = el('button','링크 복사');
         copy.onclick = async () => { try { await navigator.clipboard.writeText(link.href); copy.textContent = '복사됨'; } catch { field.select(); } };
-        result.replaceChildren(field, copy);
+        const copyCode = el('button','초대 코드 복사');
+        copyCode.onclick = async () => {
+          try { await navigator.clipboard.writeText(code); copyCode.textContent = '코드 복사됨'; }
+          catch { field.focus(); field.setSelectionRange(field.value.length-code.length,field.value.length); }
+        };
+        result.replaceChildren(field, copy, copyCode);
       } catch (error) { result.textContent = error.message; }
       finally { make.disabled = false; }
     };

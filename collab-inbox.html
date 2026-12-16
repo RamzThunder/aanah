@@ -22,8 +22,17 @@
 </aside>
 <main>
   <p id="notice" role="status" aria-live="polite"></p>
-  <div id="rooms"></div>
-  <div id="listview">
+  <section class="sheet" id="join-panel" hidden aria-labelledby="join-heading">
+    <h2 id="join-heading">초대 코드로 연결</h2>
+    <p class="meta">얌에게 받은 일회용 초대 코드를 입력해 주세요.</p>
+    <form id="join" method="post">
+      <label for="join-code">초대 코드</label>
+      <input id="join-code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+      <button id="join-submit" class="primary" type="submit">연결</button>
+    </form>
+  </section>
+  <div id="rooms" hidden></div>
+  <div id="listview" hidden>
     <div id="strip"></div>
     <details class="sheet" id="composer">
       <summary>새 글 쓰기</summary>
@@ -40,7 +49,7 @@
   <div id="postview" hidden></div>
   <div id="tangview" hidden></div>
 </main>
-<nav class="dock" id="dock" aria-label="아래 메뉴">
+<nav class="dock" id="dock" hidden aria-label="아래 메뉴">
   <button class="icon" id="to-top" type="button" aria-label="맨 위로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 15 7-7 7 7"/></svg></button>
   <button id="write-btn" type="button" hidden>댓글쓰기</button>
   <button id="count-btn" type="button" hidden>댓글 <b id="count" class="red-pill">0</b></button>
@@ -48,6 +57,6 @@
   <button id="new-btn" type="button">글쓰기</button>
   <button class="icon" id="refresh" type="button" aria-label="새로고침"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
 </nav>
-<script type="module" src="/collab-inbox.mjs?v=20261214a"></script>
+<script type="module" src="/collab-inbox.mjs?v=20261216-invite"></script>
 </body>
 </html>
