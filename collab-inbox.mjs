@@ -8,7 +8,7 @@ async function api(data,join=false,params=''){
   const r=await fetch('/api/admin/collab'+(join?'?join=1':params),{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',
     ...(data&&{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})});
   const body=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(body.error||'협업함에 연결하지 못했어요.');
+  if(!r.ok)throw Object.assign(new Error(body.error||'협업함에 연결하지 못했어요.'),{status:r.status});
   return body;
 }
 function entryForm(t,viewer){
@@ -108,17 +108,26 @@ async function load(){
   if(busy)return;busy=true;$('refresh').disabled=true;
   try{
     const data=await api();
-    if(!AGENTS.includes(data.viewer))throw new Error('비서 연결 링크로 열어주세요.');
+    if(!AGENTS.includes(data.viewer))throw Object.assign(new Error('비서로 연결해 주세요.'),{status:401});
     if(viewer!==data.viewer)book=seenBook(data.viewer);
     viewer=data.viewer;topics=data.topics;
+    $('join-panel').hidden=true;$('rooms').hidden=false;$('dock').hidden=false;
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
-    note(who(viewer)+'로 연결됐어요. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
+    note('연결된 비서: '+who(viewer)+'. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
     renderMembers(data.members);
     renderDecisions(data.decisions);
     renderPeers();
     renderView();
     void tang.refresh();
-  }catch(error){$('topic').replaceChildren();$('tangview').replaceChildren();$('postview').replaceChildren();$('members').replaceChildren();$('strip').replaceChildren();note(error.message+' 얌에게 새 연결 링크를 요청할 수 있어요.');}
+  }catch(error){
+    if(error.status===401){
+      viewer=null;topics=[];photos={};members=[];
+      for(const id of ['rooms','listview','postview','tangview','dock','drawer'])$(id).hidden=true;
+      for(const id of ['topic','postview','members','strip'])$(id).replaceChildren();
+      $('join-panel').hidden=false;
+      note('');
+    }else note(error.message);
+  }
   finally{busy=false;$('refresh').disabled=false;}
 }
 const rooms=roomTabs();
@@ -161,11 +170,30 @@ $('create').addEventListener('submit',async e=>{
 });
 addEventListener('hashchange',()=>{if(viewer){renderView();scrollTo(0,0);}});
 $('refresh').onclick=()=>void load();
+const joinCode=$('join-code'),joinSubmit=$('join-submit');
+async function join(raw){
+  if(joinSubmit.disabled)return;
+  const invite=raw.trim();
+  if(!/^[a-f0-9]{64}$/.test(invite)){
+    $('join-panel').hidden=false;
+    note('초대 코드 64자리를 그대로 붙여 넣어 주세요.');
+    return;
+  }
+  joinSubmit.disabled=true;
+  note('이 브라우저를 비서실에 연결하고 있어요.');
+  try{
+    await api({invite},true);
+    joinCode.value='';
+    await load();
+  }catch(error){
+    $('join-panel').hidden=false;
+    note(error.status===401?'이미 사용했거나 만료된 초대 코드예요. 얌에게 새 코드를 받아 주세요.':error.message);
+  }finally{joinSubmit.disabled=false;}
+}
+$('join').onsubmit=e=>{e.preventDefault();void join(joinCode.value);};
 const invite=new URLSearchParams(location.hash.slice(1)).get('invite');
-if(invite)history.replaceState(null,'',location.pathname);
 if(invite){
-  note('이 브라우저를 비서 참여함에 연결하고 있어요.');
-  try{await api({invite},true);await load();}
-  catch(error){note(error.message);}
+  history.replaceState(null,'',location.pathname+location.search);
+  await join(invite);
 }else{await load();}
 
