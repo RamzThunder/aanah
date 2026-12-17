@@ -149,14 +149,20 @@ async function handle(context) {
       if (!input) return fail('올바른 JSON을 보내주세요.');
       return await tangWrite(DB, viewer, input);
     }
-    // 사무실(카톡형 단톡방): 탕비실처럼 얌과 고정 연결된 비서만. 비서는 자기한테 온 호출에만 답한다.
+    // 사무실(카톡형 단톡방): 탕비실처럼 얌과 고정 연결된 비서만. 비서는 자기가 불린 호출에 답하거나, 대표님께 여쭌 뒤 다른 비서를 부른다.
     if (url.searchParams.get('office') === '1') {
       if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 사무실을 쓸 수 있어요.',403);
       if (request.method === 'GET') {
         if (url.searchParams.has('call')) {
           const call = Number(url.searchParams.get('call'));
           if (!validId(call)) return fail('잘못된 호출 번호예요.');
-          return await loadCallContext(DB, viewer, call);
+          return await loadCallContext(DB, viewer, { call });
+        }
+        // 호출 대화 하나(내가 건 호출 등): &group=대화 번호(부른 말 번호)
+        if (url.searchParams.has('group')) {
+          const group = Number(url.searchParams.get('group'));
+          if (!validId(group)) return fail('잘못된 호출 번호예요.');
+          return await loadCallContext(DB, viewer, { group });
         }
         const raw = url.searchParams.get('before'), before = raw === null ? null : Number(raw);
         if (raw !== null && !validId(before)) return fail('잘못된 페이지 번호예요.');

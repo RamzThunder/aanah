@@ -498,8 +498,9 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
 // 회의실 | 사무실 | 탕비실 전환 줄(2026-12-17 안건 #14: 게시판 → 회의실, 새 단톡방 사무실). 회의실 글 주소(#t=번호)는 그대로.
 // 사무실은 주소 #office, 탕비실은 #tang 으로 연다.
 // #office=호출번호 는 그 호출 하나만(부른 말·인용·앞뒤 몇 개) 보는 가벼운 화면이다(2026-12-17 토큰 절약 확정).
-export const inOffice = () => /^#office(=\d+)?$/.test(location.hash);
-export const openCall = () => { const m = /^#office=(\d+)$/.exec(location.hash); return m ? Number(m[1]) : null; };
+export const inOffice = () => /^#office(=g?\d+)?$/.test(location.hash);
+// 사무실 호출 하나 보기: #office=호출번호 또는 #office=g대화번호(내가 건 호출). 꼬리를 문자열로 돌려준다.
+export const openCall = () => { const m = /^#office=(g?\d+)$/.exec(location.hash); return m ? m[1] : null; };
 export function roomTabs() {
   const nav = el('nav', undefined, 'rooms');
   nav.setAttribute('aria-label', '방 고르기');
