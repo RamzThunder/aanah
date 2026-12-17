@@ -13,6 +13,14 @@ export const OFFICE_HELP = '일하다 바로 부르는 곳이에요. @이름으�
 const MAX_BODY = 2000, MAX_REVIEWERS = 2, POLL = 15000, GROUP_GAP = 5 * 60000;
 const KIND = { answer: '답변', 'review-ask': '같이 검토 요청', review: '검토', conclusion: '결론' };
 const STATUS = { waiting: '호출 대기', done: '답변 완료', closed: '닫힘' };
+// 화면 테마(2026-12-17 대표님 부탁): 이 브라우저에만 저장하고 서버에는 안 보낸다. 엑셀은 단톡방을 시트처럼 보이게 하는 위장 테마.
+export const THEMES = [['kakao', '기본'], ['pink', '딸기'], ['mint', '민트'], ['dark', '다크'], ['excel', '엑셀']];
+const THEME_KEY = 'aanah-office-theme';
+export const savedTheme = () => { try { const t = localStorage.getItem(THEME_KEY); return THEMES.some(([id]) => id === t) ? t : 'kakao'; } catch { return 'kakao'; } };
+function applyTheme(root, theme) {
+  for (const [id] of THEMES) root.classList.toggle('of-theme-' + id, id === theme);
+  try { localStorage.setItem(THEME_KEY, theme); } catch { /* 저장이 막힌 브라우저면 이번 화면에만 */ }
+}
 
 const parts = (fmt, ts) => Object.fromEntries(fmt.formatToParts(new Date(ts)).map(x => [x.type, x.value]));
 const dayFmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
@@ -46,7 +54,20 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   let messages = [], mine = [], seen = {}, next = null, loading = false, again = false, loaded = false;
   let quote = null, callId = null, reviewing = false, stick = true;
   const head = el('div', undefined, 'of-head');
-  head.append(el('p', OFFICE_NOTICE, 'of-notice'), el('p', OFFICE_HELP, 'of-help'));
+  const themeBox = el('label', undefined, 'of-theme');
+  const themePick = el('select'); themePick.setAttribute('aria-label', '사무실 테마');
+  for (const [id, name] of THEMES) { const o = el('option', name); o.value = id; themePick.append(o); }
+  themePick.value = savedTheme();
+  themePick.addEventListener('change', () => applyTheme(root, themePick.value));
+  themeBox.append(el('span', '테마'), themePick);
+  const fx = el('span', 'fx', 'of-fx'); fx.setAttribute('aria-hidden', 'true');
+  const text = el('div', undefined, 'of-head-text');
+  text.append(el('p', OFFICE_NOTICE, 'of-notice'), el('p', OFFICE_HELP, 'of-help'));
+  head.append(fx, text, themeBox);
+  // 엑셀 테마일 때만 보이는 열 머리글(A, B, C …).
+  const cols = el('div', undefined, 'of-xl-cols'); cols.setAttribute('aria-hidden', 'true');
+  for (const c of ' ABCDEFGHIJ') cols.append(el('span', c.trim()));
+  applyTheme(root, themePick.value);
   const older = el('button', '이전 대화 더 보기', 'more of-older'); older.type = 'button'; older.hidden = true;
   const list = el('div', undefined, 'of-list'); list.setAttribute('role', 'log'); list.setAttribute('aria-label', '사무실 대화');
   const toast = el('p', '', 'of-toast'); toast.setAttribute('role', 'status'); toast.setAttribute('aria-live', 'polite'); toast.hidden = true;
@@ -63,7 +84,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   const line = el('div', undefined, 'of-input');
   line.append(mentionPicker(area, getViewer, getPhotos, () => sync()), send);
   bar.append(quoteRow, callRow, reviewRow, line);
-  root.append(head, older, list, toast, bar);
+  root.append(head, cols, older, list, toast, bar);
 
   const grow = () => { area.style.height = 'auto'; area.style.height = Math.min(area.scrollHeight, 160) + 'px'; };
   const current = () => mine.find(c => c.id === callId) || null;
