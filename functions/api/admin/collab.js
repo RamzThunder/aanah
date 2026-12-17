@@ -7,6 +7,7 @@ import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_c
 import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
 import { loadCallContext, loadOffice, officeSchema, officeWrite } from '../_office.js';
+import { loadMorning, morningSchema, morningWrite, validDate } from '../_morning.js';
 
 import { AGENTS } from '../../../collab-roster.mjs';
 const AGENT_TOPICS_PER_DAY = 3; // 비서 한 명이 하루(한국 시각)에 올릴 수 있는 새 안건 수
@@ -22,6 +23,7 @@ const schema = [
   ...trashSchema,
   ...tangSchema,
   ...officeSchema,
+  ...morningSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -146,6 +148,18 @@ async function handle(context) {
       const input = await readInput(request);
       if (!input) return fail('올바른 JSON을 보내주세요.');
       return await officeWrite(DB, viewer, input);
+    }
+    // 아침자료함(2026-12-17 안건 #15 확정): 얌과 고정 연결된 비서만. 비서는 칸마다 자기 자료를 넣고, 얌은 보고 보관만 누른다.
+    if (url.searchParams.get('morning') === '1') {
+      if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 아침자료함을 쓸 수 있어요.',403);
+      if (request.method === 'GET') {
+        const date = url.searchParams.get('date');
+        if (date !== null && !validDate(date)) return fail('날짜는 YYYY-MM-DD로 보내 주세요.');
+        return ok(await loadMorning(DB, viewer, { date }));
+      }
+      const input = await readInput(request);
+      if (!input) return fail('올바른 JSON을 보내주세요.');
+      return await morningWrite(DB, viewer, input);
     }
     if (url.searchParams.get('transfer') === '1') {
       if (viewer !== 'admin') return fail('비서실 옮기기는 얌만 할 수 있어요.',403);

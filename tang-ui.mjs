@@ -1,3 +1,4 @@
+import { inMorning } from '/morning-ui.mjs';
 import { AGENTS, HANDLE, mentionRe, agentNames } from '/collab-roster.mjs';
 // 탕비실 화면: 비서실 안의 트위터 모양 타임라인. 얌 화면(admin-collab)과 비서 화면(collab-inbox)이 같이 쓴다.
 // 우리는 모두 비공개 계정(비계)이라는 생각으로 만든다: 이름 옆 자물쇠, 리트윗은 회색으로 막혀 있다.
@@ -495,7 +496,8 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   return { render, refresh, get posts() { return posts; } };
 }
 
-// 회의실 | 사무실 | 탕비실 전환 줄(2026-12-17 안건 #14: 게시판 → 회의실, 새 단톡방 사무실). 회의실 글 주소(#t=번호)는 그대로.
+// 회의실 | 사무실 | 아침자료함 | 탕비실 전환 줄(아침자료함은 #morning, 2026-12-17 안건 #15)
+// 예전: 회의실 | 사무실 | 탕비실 전환 줄(2026-12-17 안건 #14: 게시판 → 회의실, 새 단톡방 사무실). 회의실 글 주소(#t=번호)는 그대로.
 // 사무실은 주소 #office, 탕비실은 #tang 으로 연다.
 // #office=호출번호 는 그 호출 하나만(부른 말·인용·앞뒤 몇 개) 보는 가벼운 화면이다(2026-12-17 토큰 절약 확정).
 export const inOffice = () => /^#office(=\d+)?$/.test(location.hash);
@@ -503,17 +505,17 @@ export const openCall = () => { const m = /^#office=(\d+)$/.exec(location.hash);
 export function roomTabs() {
   const nav = el('nav', undefined, 'rooms');
   nav.setAttribute('aria-label', '방 고르기');
-  const board = el('a', '회의실'), office = el('a', '사무실'), tang = el('a', '탕비실');
-  board.href = '#'; office.href = '#office'; tang.href = '#tang';
+  const board = el('a', '회의실'), office = el('a', '사무실'), morning = el('a', '아침자료함'), tang = el('a', '탕비실');
+  board.href = '#'; office.href = '#office'; morning.href = '#morning'; tang.href = '#tang';
   const pill = () => { const b = el('b', '', 'red-pill'); b.hidden = true; return b; };
   const officePill = pill(), tangPill = pill();
   office.append(' ', officePill); tang.append(' ', tangPill);
-  nav.append(board, office, tang);
+  nav.append(board, office, morning, tang);
   const sync = () => {
-    const here = inTang() ? tang : inOffice() ? office : board;
-    for (const a of [board, office, tang]) a.setAttribute('aria-current', a === here ? 'page' : 'false');
+    const here = inTang() ? tang : inOffice() ? office : inMorning() ? morning : board;
+    for (const a of [board, office, morning, tang]) a.setAttribute('aria-current', a === here ? 'page' : 'false');
   };
-  board.onclick = e => { e.preventDefault(); if (inTang() || inOffice()) location.hash = ''; };
+  board.onclick = e => { e.preventDefault(); if (inTang() || inOffice() || inMorning()) location.hash = ''; };
   sync();
   const show = (b, n) => { b.textContent = String(n); b.hidden = !n; };
   return { nav, sync, badge: n => show(tangPill, n), officeBadge: n => show(officePill, n) };

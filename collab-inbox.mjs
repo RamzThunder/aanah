@@ -1,6 +1,7 @@
 import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, inOffice, roomTabs } from '/tang-ui.mjs';
 import { createOffice } from '/office-ui.mjs';
+import { createMorning, inMorning } from '/morning-ui.mjs';
 import { TANG_TONE, BOARD_TONE, OFFICE_TONE, SELF_CHECK } from '/tang-guide.mjs';
 import { AGENTS } from '/collab-roster.mjs';
 const $=id=>document.getElementById(id);
@@ -68,7 +69,10 @@ function renderView(){
   // 사무실(#office)은 단톡방, 탕비실(#tang)은 타임라인만 보여 준다.
   document.body.classList.toggle('in-office',inOffice());
   $('officeview').hidden=!inOffice();
+  $('morningview').hidden=!inMorning();
   if(inOffice()){$('listview').hidden=true;$('postview').hidden=true;$('tangview').hidden=true;leave();office.render();void office.refresh();return;}
+  // 아침자료함(#morning): 하루 한 장.
+  if(inMorning()){$('listview').hidden=true;$('postview').hidden=true;$('tangview').hidden=true;setDock(false,null,{backHref:null});leave();morning.render();void morning.refresh();return;}
   if(inTang()){$('listview').hidden=true;$('postview').hidden=true;$('tangview').hidden=false;setDock(false,null,{backHref:null});leave();tang.render();return;}
   $('tangview').hidden=true;
   const id=openId(),t=id?topics.find(x=>String(x.id)===id):null;
@@ -127,7 +131,7 @@ async function load(){
   }catch(error){
     if(error.status===401){
       viewer=null;topics=[];photos={};members=[];
-      for(const id of ['rooms','listview','postview','tangview','officeview','dock','drawer'])$(id).hidden=true;
+      for(const id of ['rooms','listview','postview','tangview','officeview','morningview','dock','drawer'])$(id).hidden=true;
       for(const id of ['topic','postview','members','strip'])$(id).replaceChildren();
       $('join-panel').hidden=false;
       note('');
@@ -139,6 +143,7 @@ const rooms=roomTabs();
 $('rooms').append(rooms.nav);
 const tang=createTang({root:$('tangview'),api:(body,extra='')=>api(body,false,'?tang=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos,onBadge:n=>rooms.badge(n)});
 const office=createOffice({root:$('officeview'),api:(body,extra='')=>api(body,false,'?office=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos,onBadge:n=>rooms.officeBadge(n)});
+const morning=createMorning({root:$('morningview'),api:(body,extra='')=>api(body,false,'?morning=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos});
 const chrome=wireChrome({backHref:null,onWrite:()=>{
   if(inTang()){$('tangview').querySelector('.tw-compose textarea')?.focus();return;}
   const box=$('composer');box.open=true;box.scrollIntoView({behavior:'smooth',block:'start'});

@@ -40,13 +40,15 @@ async function setup() {
     return [res.status, await res.json()];
   };
   const feed = async q => {
-    const res = await turnsRequest({ request: new Request('https://aanah.fyi/api/collab-turns' + q), env });
+    const res = await turnsRequest({ request: new Request('https://aanah.fyi/api/collab-turns' + q), env, now: NOON });
     const text = await res.text();
     return { res, text, data: JSON.parse(text) };
   };
   return { sql, hit, feed };
 }
 const ADMIN = 'fixture-admin';
+// 아침자료함 차례는 시각(한국 05:00~09:00)에 따라 생기므로, 이 테스트들은 한낮으로 고정한다.
+const NOON = Date.parse('2026-12-18T03:00:00Z');
 
 test('차례 주소: 방·등급·우선순위로 나누고, 바뀐 게 없으면 짧은 신호만 준다', async () => {
   const { sql, hit, feed } = await setup();
@@ -54,7 +56,7 @@ test('차례 주소: 방·등급·우선순위로 나누고, 바뀐 게 없으�
   let { data } = await feed('?for=du');
   assert.deepEqual(data.turns, []);
   assert.equal(data.guide, undefined);
-  assert.deepEqual(data.signals, { 회의실: 0, 사무실: 0, 탕비실: 0, tang_latest_id: null });
+  assert.deepEqual(data.signals, { 회의실: 0, 사무실: 0, 아침자료함: 0, 탕비실: 0, tang_latest_id: null });
   const empty = data.hash;
   ({ data } = await feed('?for=du&since=' + empty));
   assert.deepEqual(Object.keys(data).sort(), ['count', 'guide_hash', 'hash', 'unchanged']);
@@ -75,7 +77,7 @@ test('차례 주소: 방·등급·우선순위로 나누고, 바뀐 게 없으�
   assert.deepEqual(data.turns.map(t => [t.room, t.grade, t.priority]), [['회의실', '결정', 1], ['사무실', '실행', 2], ['탕비실', '맥락', 3]]);
   assert.deepEqual(data.turns.map(t => t.open), ['/collab-inbox#t=' + topic.id, '/collab-inbox#office=' + data.turns[1].id, '/collab-inbox#tang=' + tangPost.id]);
   assert.equal(data.turns[1].msg_id, office.id);
-  assert.deepEqual(data.signals, { 회의실: 1, 사무실: 1, 탕비실: 1, tang_latest_id: tangPost.id });
+  assert.deepEqual(data.signals, { 회의실: 1, 사무실: 1, 아침자료함: 0, 탕비실: 1, tang_latest_id: tangPost.id });
   assert.ok(data.guide, '차례가 있으면 말투 안내를 같이 준다');
   assert.notEqual(data.hash, empty);
   assert.equal(data.guide_hash.length, 12);
@@ -95,7 +97,7 @@ test('차례 주소: 방·등급·우선순위로 나누고, 바뀐 게 없으�
   ({ data: again.data } = await feed('?for=du&since=' + data.hash));
   assert.equal(again.data.unchanged, undefined);
   assert.deepEqual(again.data.turns.map(t => t.kind), ['office', 'tang']);
-  assert.deepEqual(Object.keys(ROOMS), ['board', 'office', 'tang']);
+  assert.deepEqual(Object.keys(ROOMS), ['board', 'office', 'morning', 'tang']);
   sql.close();
 });
 
