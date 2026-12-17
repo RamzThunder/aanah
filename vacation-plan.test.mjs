@@ -6,8 +6,9 @@ const html = readFileSync(new URL("./tools/vacation-plan.html", import.meta.url)
 const script = html.split("<script>")[1].split("</script>")[0];
 const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
+  script.slice(script.indexOf("    function currentRowsForDownload("), script.indexOf('    onClick("downloadCsvBtn"')) +
   script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
-  "\nreturn { clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
+  "\nreturn { combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -185,4 +186,68 @@ test("같은 날짜의 통합 방학 배정과 고정은 복원 후에도 유지
   input.value = "winter_endterm";
   assert.equal(app.loadAssignmentsSnapshot(...args).get(day)[0].name, "다");
   assert.equal(app.loadPinnedAssignments(...args).assignments.get(day)[0].name, "다");
+});
+
+function joined({ roster = staff, priority = [], blocked = [], perDay = 1, pinned = new Map(),
+  existing = new Map(), holidays = new Map(), end = 1, app = planner() } = {}) {
+  const { queue, previousCounts } = app.initialRotation(roster, "winter_endterm");
+  const unavailable = new Map(blocked.map(([day, name, slot]) => [day, new Map([[name, new Set([slot])]])]));
+  return app.combinedRotation(queue, unavailable, perDay, new Date(2027, 0, 29), new Date(2027, 1, end),
+    holidays, existing, pinned, new Set(priority), previousCounts);
+}
+const joinedNames = result => names([...result.assignments.values()].flat().filter(Boolean));
+
+test("통합 대상자를 먼저 정한 뒤 1월 희망을 반영하고 여름 근무자는 후순위로 둔다", () => {
+  assert.deepEqual(joinedNames(joined({ priority: ["나", "가"] })), ["나", "라"]);
+  assert.deepEqual(joinedNames(joined({ priority: ["가"], end: 2 })), ["라", "나", "다"]);
+  assert.deepEqual(joinedNames(joined({ priority: ["다"], end: 2 })), ["다", "라", "나"]);
+});
+
+test("2월이 불가능한 미근무자에게 1월 자리를 주고 다른 미근무자를 2월로 옮긴다", () => {
+  const result = joined({ priority: ["라"], blocked: [["2027-2-1", "나", "all"]] });
+  assert.deepEqual(joinedNames(result), ["나", "라"]);
+  assert.equal(result.total, 2);
+  assert.equal(result.vacant, 0);
+});
+
+test("통합 고정 근무와 공휴일, 오전 제외, 하루 중복 금지를 지킨다", () => {
+  const result = joined({ perDay: 2, blocked: [["2027-1-29", "나", "am"]],
+    holidays: new Map([["2027-2-2", "휴일"]]), end: 2,
+    existing: new Map([["2027-2-1", [staff[3]]]]), pinned: new Map([["2027-2-1", new Set([0])]]) });
+  assert.equal(result.total, 4);
+  assert.equal(result.assignments.get("2027-2-1")[0].name, "라");
+  assert.notEqual(result.assignments.get("2027-1-29")[0].name, "나");
+  assert.equal(new Set(joinedNames(result)).size, 4);
+  const scarce = joined({ roster: staff.slice(0, 1), perDay: 2 });
+  assert.equal(scarce.vacant, 2);
+  assert.equal(scarce.counts.get("가"), 2);
+});
+
+test("월별 출력의 계획표, CSV, 집계는 해당 월만 포함하고 통합표를 바꾸지 않는다", () => {
+  const app = planner();
+  const state = { ...joined(), staff, vacationStart: new Date(2027,0,29), vacationEnd: new Date(2027,1,1),
+    activities: [], holidays: new Map(), teachersPerDay: 1 };
+  const jan = app.exportPayload(state, "2027-1");
+  const feb = app.exportPayload(state, "2027-2");
+  assert.equal(jan.counts.get("나"), 0);
+  assert.equal(feb.counts.get("나"), 1);
+  assert.equal(app.currentRowsForDownload(feb).length, 2);
+  assert.doesNotMatch(app.renderMainTable(feb), />1\/29</);
+  assert.doesNotMatch(app.renderMainTable(jan), />2\/1</);
+  assert.equal(app.exportPayload(state).assignments.size, 4);
+  assert.deepEqual(joinedNames(state), ["라", "나"]);
+});
+
+test("월별 저장본과 통합표 근무 횟수를 중복 합산하지 않는다", () => {
+  const app = planner({ summer, winter: summer, endterm: summer });
+  const counts = app.vacationCountsByName(staff, joined().assignments, "winter_endterm");
+  assert.deepEqual([...counts.get("가")], [["summer", 1]]);
+});
+
+test("통합 기간의 자리가 명렬보다 많아도 여름 포함 근무 횟수가 균등해진다", () => {
+  const result = joined({ end: 5 });
+  assert.equal(result.total, 6);
+  assert.equal(result.vacant, 0);
+  assert.deepEqual([...result.counts].map(([name, count]) => count + Number(["가", "다"].includes(name))), [2, 2, 2, 2]);
+  assert.deepEqual(joinedNames(result), ["라", "나", "다", "가", "라", "나"]);
 });

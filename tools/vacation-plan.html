@@ -809,9 +809,10 @@
         <option value="summer">여름방학</option>
         <option value="winter">겨울방학</option>
         <option value="endterm">학기말방학</option>
-        <option value="winter_endterm">겨울+학기말방학</option>
+        <option value="winter_endterm">겨울+학기말방학 (통합 배정)</option>
       </select>
 
+      <p id="combinedHint" class="hint" hidden>1월과 2월을 포함한 전체 기간을 입력하세요. 순번은 한 번만 생성하고 출력할 월은 따로 고를 수 있습니다.</p>
       <div class="row">
         <div>
           <label for="vacationStart">휴가 시작일</label>
@@ -851,6 +852,11 @@
       <p class="hint">입력한 시작 순번부터 이전 방학 미근무자를 먼저 배정합니다. 자리가 남으면 같은 시작 순번부터 이전 근무자를 배정합니다.</p>
 
       <button id="generateBtn">계획서 생성</button>
+      <div id="exportRange" hidden>
+        <label for="exportMonth">출력 범위</label>
+        <select id="exportMonth"></select>
+        <p class="hint">인쇄·PDF, 표 복사, 내려받기에 적용됩니다. 배정과 저장은 전체 기간을 유지합니다.</p>
+      </div>
       <button id="printBtn" class="secondary" disabled>인쇄 / PDF 저장</button>
       <button id="sideRestoreBackupBtn" class="secondary" type="button">백업 파일로 복원</button>
       <input id="sideRestoreBackupInput" type="file" accept="application/json,.json" hidden>
@@ -985,7 +991,16 @@
     }
 
     function applyVacationDateSettings(type) {
-      const settings = loadVacationDateSettings()[type];
+      $("combinedHint").hidden = type !== "winter_endterm";
+      const dates = loadVacationDateSettings();
+      let settings = dates[type];
+      if (!settings && type === "winter_endterm" && dates.winter?.vacationStart && dates.endterm?.vacationEnd) {
+        settings = {
+          vacationStart: dates.winter.vacationStart,
+          vacationEnd: dates.endterm.vacationEnd,
+          holidays: [...new Set([dates.winter.holidays, dates.endterm.holidays].filter(Boolean))].join("\n")
+        };
+      }
       if (!settings) return;
       if (settings.vacationStart) $("vacationStart").value = settings.vacationStart;
       if (settings.vacationEnd) $("vacationEnd").value = settings.vacationEnd;
@@ -1004,7 +1019,17 @@
     }
 
     function buildManualActivities(type, baseYear) {
-      return loadManualActivities(type).map((item) => {
+      const items = loadManualActivities(type);
+      if (type === "winter_endterm") {
+        for (const part of ["winter", "endterm"]) {
+          for (const item of loadManualActivities(part)) {
+            if (!items.some(other => other.title === item.title && other.period === item.period)) {
+              items.push(item);
+            }
+          }
+        }
+      }
+      return items.map((item) => {
         const [start, end] = parsePeriod(item.period, baseYear);
         return {
           title: norm(item.title),
@@ -1089,8 +1114,12 @@
     }
 
     function saveManualUnavailable(map) {
+      // 월별 설정을 저장할 때 다른 달의 수동 제외일도 남겨 통합표에서 다시 사용한다.
+      const saved = loadManualUnavailable();
+      const keys = new Set(eachDay(latestState.vacationStart, latestState.vacationEnd).map(ymd));
+      for (const days of saved.values()) for (const key of keys) days.delete(key);
       const raw = {};
-      for (const [name, byDay] of map.entries()) {
+      for (const [name, byDay] of mergeUnavailableByName(saved, map)) {
         const days = {};
         for (const [key, slots] of byDay.entries()) {
           const values = [...slots].filter(Boolean).sort();
@@ -1172,10 +1201,16 @@
 
     function mergeRawForCurrentVacation(storageKey, currentRaw) {
       const raw = readJsonStorage(storageKey, {});
+      // 통합표를 저장해도 기존 월별 표는 보존한다.
+      const combined = latestState.vacationType === "winter_endterm";
+      if (combined) {
+        raw.byVacation ??= {};
+        raw.byVacation.winter_endterm ??= {};
+      }
       const separate = raw.byVacation?.[latestState.vacationType];
       for (const day of eachDay(latestState.vacationStart, latestState.vacationEnd)) {
         const key = ymd(day);
-        if (separate && key in separate) separate[key] = currentRaw[key] || {};
+        if (combined || (separate && key in separate)) separate[key] = currentRaw[key] || {};
         else if (currentRaw[key]) raw[key] = currentRaw[key];
         else delete raw[key];
       }
@@ -1314,6 +1349,9 @@
       const records = loadVacationRecords();
       for (const [type, record] of Object.entries(records)) {
         if (type === currentType) continue;
+        // 월별 표와 통합표는 같은 근무의 다른 버전이므로 중복 집계하지 않는다.
+        if (currentType === "winter_endterm" && ["winter", "endterm"].includes(type)) continue;
+        if (["winter", "endterm"].includes(currentType) && type === "winter_endterm") continue;
         const counts = countsFromRawAssignments(record.assignments);
         for (const [name, count] of counts.entries()) {
           if (!byName.has(name)) continue;
@@ -1748,6 +1786,23 @@
       return "종일";
     }
 
+    function splitExclusionsFor(type, start, end) {
+      if (type !== "winter_endterm") return new Map();
+      const settings = loadVacationDateSettings();
+      const result = new Map();
+      for (const part of ["winter", "endterm"]) {
+        const from = parseInputDate(settings[part]?.vacationStart);
+        const to = parseInputDate(settings[part]?.vacationEnd);
+        const days = eachDay(start, end).filter(day => from && to
+          ? day >= from && day <= to : (day.getMonth() === 1) === (part === "endterm"));
+        for (const name of loadSemesterExclusions(part)) {
+          if (!result.has(name)) result.set(name, new Map());
+          for (const day of days) result.get(name).set(ymd(day), new Set(["all"]));
+        }
+      }
+      return result;
+    }
+
     function rebuildUnavailableState() {
       if (!latestState) return;
       const semesterOverlay = buildSemesterExclusionUnavailable(
@@ -1755,7 +1810,7 @@
         latestState.vacationStart,
         latestState.vacationEnd
       );
-      const effectiveManual = mergeUnavailableByName(latestState.manualUnavailableByName, semesterOverlay);
+      const effectiveManual = mergeUnavailableByName(latestState.manualUnavailableByName, semesterOverlay, latestState.splitExclusions);
       latestState.unavailableByDay = mergeUnavailableByDay(
         latestState.sourceUnavailableByDay,
         effectiveManual,
@@ -1839,6 +1894,120 @@
         assignments.set(ymd(day), Array(Number(teachersPerDay) || 1).fill(null));
       }
       return assignments;
+    }
+
+    // 한 사람의 근무 한 건을 추가할 때 기존 배정을 옮겨서라도 가능한 자리를 찾는다.
+    // 역방향 간선은 기존 선택을 취소하는 비용을 나타낸다.
+    function placeDuty(start, end) {
+      const distance = new Map([[start, 0]]);
+      const path = new Map();
+      const pending = new Set([start]);
+      for (const node of pending) {
+        pending.delete(node);
+        for (const edge of node) {
+          if (!edge.free) continue;
+          const cost = distance.get(node) + edge.cost;
+          if (cost >= (distance.get(edge.to) ?? Infinity)) continue;
+          distance.set(edge.to, cost);
+          path.set(edge.to, edge);
+          if (edge.to !== end) pending.add(edge.to);
+        }
+      }
+      if (!path.has(end)) return false;
+      for (let node = end; node !== start;) {
+        const edge = path.get(node);
+        edge.free = false;
+        edge.reverse.free = true;
+        node = edge.reverse.to;
+      }
+      return true;
+    }
+
+    function combinedRotation(staff, unavailable, perDay, start, end, holidays, existing, pinned, januaryNames, previousCounts) {
+      const assignments = emptyAssignments(start, end, perDay);
+      const slots = [];
+      const finish = [];
+      const fixedJanuary = new Set();
+      function connect(from, to, cost = 0) {
+        const edge = { to, cost, free: true };
+        edge.reverse = { to: from, cost: -cost, free: false, reverse: edge };
+        from.push(edge);
+        to.push(edge.reverse);
+        return edge;
+      }
+
+      let total = 0;
+      for (const day of eachDay(start, end)) {
+        const key = ymd(day);
+        const people = assignments.get(key);
+        for (const index of pinned.get(key) || []) {
+          const fixed = existing.get(key)?.[index];
+          if (!fixed) continue;
+          people[index] = { ...fixed };
+          if (day.getMonth() === 0) fixedJanuary.add(fixed.name);
+        }
+        if ([0, 6].includes(day.getDay()) || holidays.has(key)) continue;
+        total += perDay;
+        for (let index = 0; index < perDay; index++) {
+          if (people[index]) continue;
+          const node = [];
+          connect(node, finish);
+          slots.push({ key, index, node, people, january: day.getMonth() === 0 });
+        }
+      }
+
+      const fixedCounts = countsFromAssignments(staff, assignments);
+      // 여름과 고정을 포함한 총횟수 → 겨울 횟수 → 지정 시작 번호부터의 순서로 한 자리씩 확정한다.
+      const candidates = staff.map((person, rank) => ({
+        person, rank, winter: fixedCounts.get(person.name) || 0,
+        summer: previousCounts.get(person.name) || 0, automatic: 0, days: new Map()
+      }));
+      const byTurn = (a, b) => (a.summer + a.winter) - (b.summer + b.winter) ||
+        a.winter - b.winter || a.rank - b.rank;
+      const waiting = [...candidates];
+      const choices = [];
+      // 한 명의 1월 희망을 반영하는 비용이 전체 순번 이동 비용보다 크도록 한다.
+      const monthCost = (slots.length + 1) ** 3;
+      let filled = 0;
+      while (filled < slots.length && waiting.length) {
+        waiting.sort(byTurn);
+        const candidate = waiting[0];
+        const { person, days } = candidate;
+        const duty = [];
+        const preferJanuary = !candidate.automatic && januaryNames.has(person.name) && !fixedJanuary.has(person.name);
+        const linked = new Set();
+        for (const [position, slot] of slots.entries()) {
+          const { key, index, people, node, january } = slot;
+          if (isUnavailableForSlot(unavailable, key, person.name, slotKeyForIndex(index, perDay))) continue;
+          if (!isAdmin(person) && people.some(p => p?.name === person.name)) continue;
+          // 일반 교사는 날짜당 한 자리만 통과할 수 있다. 관리자는 오전·오후를 따로 허용한다.
+          const id = isAdmin(person) ? key + "/" + index : key;
+          if (!days.has(id)) {
+            const entry = [], exit = [];
+            connect(entry, exit);
+            days.set(id, { entry, exit });
+          }
+          const { entry, exit } = days.get(id);
+          if (!candidate.automatic) choices.push({ person, slot, edge: connect(exit, node) });
+          if (linked.has(entry)) continue;
+          linked.add(entry);
+          const orderCost = position * (slots.length - filled);
+          connect(duty, entry, orderCost + (preferJanuary && !january ? monthCost : 0));
+        }
+        if (!placeDuty(duty, finish)) {
+          waiting.shift();
+          continue;
+        }
+        candidate.winter++;
+        candidate.automatic++;
+        filled++;
+      }
+      for (const { person, slot, edge } of choices) {
+        if (!edge.free) slot.people[slot.index] = { ...person };
+      }
+      const queue = candidates.sort(byTurn).map(item => item.person);
+      return { assignments, counts: countsFromAssignments(staff, assignments), nextStaff: queue[0] || null,
+        queueNames: queue.map(person => person.name), total, vacant: slots.length - filled };
     }
 
     function regenerateTeachers(staff, unavailableByDay, teachersPerDay, vacationStart, vacationEnd, holidays, currentAssignments, pinnedSlots, januaryNames = new Set(), previousCounts = new Map()) {
@@ -2007,21 +2176,41 @@
       };
     }
 
-    function currentExportPayload() {
-      if (!latestState) return null;
-      const counts = countsFromAssignments(latestState.staff, latestState.assignments);
+    function monthKey(day) {
+      return `${day.getFullYear()}-${day.getMonth() + 1}`;
+    }
+
+    function configureExportRange(state) {
+      const months = new Set(eachDay(state.vacationStart, state.vacationEnd).map(monthKey));
+      const select = $("exportMonth");
+      select.replaceChildren(new Option("전체 기간", ""));
+      for (const key of months) {
+        const [year, month] = key.split("-");
+        select.add(new Option(`${year}년 ${month}월`, key));
+      }
+      select.value = "";
+      $("exportRange").hidden = months.size < 2;
+    }
+
+    function exportPayload(state, month = "") {
+      const days = eachDay(state.vacationStart, state.vacationEnd).filter(day => !month || monthKey(day) === month);
+      if (!days.length) return null;
+      const assignments = new Map(days.map(day => [ymd(day), state.assignments.get(ymd(day)) || []]));
       return {
-        staff: latestState.staff,
-        activities: latestState.activities,
-        unavailableByDay: latestState.unavailableByDay,
-        assignments: latestState.assignments,
-        counts,
-        vacationStart: latestState.vacationStart,
-        vacationEnd: latestState.vacationEnd,
-        holidays: latestState.holidays,
-        nextStaff: latestState.nextStaff,
-        teachersPerDay: latestState.teachersPerDay
+        ...state, assignments, counts: countsFromAssignments(state.staff, assignments),
+        vacationStart: days[0], vacationEnd: days.at(-1),
+        nextStaff: month ? null : state.nextStaff,
+        planStart: state.vacationStart, planEnd: state.vacationEnd
       };
+    }
+
+    function currentExportPayload() {
+      return latestState && exportPayload(latestState, $("exportMonth").value);
+    }
+
+    function exportName(title) {
+      const range = $("exportMonth").value;
+      return `${VACATION_LABELS[latestState.vacationType]}_${range ? range + "월_" : ""}${title}`;
     }
 
     function slotLabel(index, teachersPerDay) {
@@ -2186,7 +2375,7 @@
         <button id="openManualActivityBtn" class="secondary" type="button">교육활동 추가</button>
         <button id="openSwapBtn" class="secondary" type="button">1:1 맞교환</button>
         <button id="toggleCompareBtn" class="secondary" type="button">${compareType ? "다른 방학 닫기" : "다른 방학 같이 보기"}</button>
-        <button id="regenerateBtn" class="secondary" type="button">순번 생성</button>
+        <button id="regenerateBtn" class="secondary" type="button">${latestState.vacationType === "winter_endterm" ? "통합 순번 생성" : "순번 생성"}</button>
         <button id="copyTableBtn" class="secondary" type="button">표 복사</button>
         <button id="saveStateBtn" class="secondary" type="button">브라우저 저장</button>
         <button id="openResetBtn" class="secondary" type="button">초기화</button>
@@ -2393,6 +2582,7 @@
               <input id="manualActivityOwner" type="text">
             </div>
           </div>
+          ${state.vacationType === "winter_endterm" ? '<p class="hint">겨울·학기말방학에 따로 입력한 활동도 함께 출력합니다. 해당 활동은 원래 입력한 방학에서 수정하세요.</p>' : ""}
           <div class="manual-list">${list}</div>
         </div>
         <div class="dialog-actions">
@@ -2467,7 +2657,7 @@
       rebuildExportHtml();
       if (!latestSummaryHtml) return;
       const win = window.open("", "_blank", "width=980,height=760,scrollbars=yes,resizable=yes");
-      const summaryBlock = renderStaffSummary(currentExportPayload(), true);
+      const summaryBlock = renderStaffSummary(exportPayload(latestState), true);
       if (!win) {
         setStatus("팝업이 차단되었습니다. 브라우저의 팝업 허용 후 다시 눌러주세요.", true);
         return;
@@ -2703,6 +2893,12 @@
 
     function regenerateCurrentAssignments() {
       if (!latestState) return;
+      if (latestState.vacationType !== $("vacationType").value ||
+          !sameDay(latestState.vacationStart, parseInputDate($("vacationStart").value)) ||
+          !sameDay(latestState.vacationEnd, parseInputDate($("vacationEnd").value))) {
+        setStatus("변경한 방학과 날짜로 ‘계획서 생성’을 먼저 눌러 주세요.", true);
+        return;
+      }
       saveSettings();
       rebuildUnavailableState();
       const rotationStaff = $("includeAdmin").checked
@@ -2710,7 +2906,9 @@
         : latestState.staff.filter((person) => !isAdmin(person));
       const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
       const { queue, startText, previousCounts } = initialRotation(rotationStaff, latestState.vacationType);
-      const { assignments, nextStaff, queueNames } = regenerateTeachers(
+      const combined = latestState.vacationType === "winter_endterm";
+      const generate = combined ? combinedRotation : regenerateTeachers;
+      const { assignments, nextStaff, queueNames, total, vacant } = generate(
         queue,
         latestState.unavailableByDay,
         teachersPerDay,
@@ -2734,7 +2932,8 @@
       latestState.nextQueueNames = queueNames;
       refreshInteractiveOutput();
       const fixedCount = [...latestState.pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0);
-      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.\n${startText}${janNote}\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
+      const capacity = combined ? `\n통합 근무 ${total}자리 중 ${total - vacant}자리 배정 · 빈자리 ${vacant}개` : "";
+      setStatus(`${currentVacationLabel()} 순번을 생성했습니다.${capacity}\n${startText}${janNote}\n고정 근무 ${fixedCount}건 유지\n다음 순번 ${nextStaff ? `${nextStaff.no}번 ${nextStaff.name}` : "없음"}\n(화면 미리보기 상태입니다. "브라우저 저장"을 눌러야 근무 기록에 반영됩니다.)`);
     }
 
     function saveCurrentStateToBrowser() {
@@ -3087,8 +3286,8 @@
       if (options.toast) showToast(options.toast);
     }
 
-    function renderMainTable({ activities, assignments, vacationStart, vacationEnd, holidays, teachersPerDay }) {
-      const notesByDay = activityNotesByDay(activities, vacationStart, vacationEnd, holidays);
+    function renderMainTable({ activities, assignments, vacationStart, vacationEnd, holidays, teachersPerDay, planStart, planEnd }) {
+      const notesByDay = activityNotesByDay(activities, planStart || vacationStart, planEnd || vacationEnd, holidays);
       const mainRows = eachDay(vacationStart, vacationEnd).map((day) => {
         const key = ymd(day);
         const notes = (notesByDay.get(key) || []).map(escapeHtml).join("<br>");
@@ -3253,7 +3452,8 @@
         const manualUnavailableByName = normalizeManualUnavailable(loadManualUnavailable(), allStaff, vacationStart, vacationEnd);
         const semesterExcludedNames = loadSemesterExclusions(vacationType);
         const semesterOverlay = buildSemesterExclusionUnavailable(semesterExcludedNames, vacationStart, vacationEnd);
-        const effectiveManualUnavailableByName = mergeUnavailableByName(manualUnavailableByName, semesterOverlay);
+        const splitExclusions = splitExclusionsFor(vacationType, vacationStart, vacationEnd);
+        const effectiveManualUnavailableByName = mergeUnavailableByName(manualUnavailableByName, semesterOverlay, splitExclusions);
         const unavailableByDay = mergeUnavailableByDay(sourceUnavailableByDay, effectiveManualUnavailableByName, vacationStart, vacationEnd);
         const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
         const assignments = emptyAssignments(vacationStart, vacationEnd, teachersPerDay);
@@ -3311,6 +3511,8 @@
           nextStaff,
           teachersPerDay
         });
+        latestState.splitExclusions = splitExclusions;
+        configureExportRange(latestState);
         selectedStaffName = "";
         refreshInteractiveOutput();
         $("regenerateBtn").disabled = false;
@@ -3362,20 +3564,13 @@
     onClick("copyTableBtn", async () => {
       rebuildExportHtml();
       if (!latestTableHtml) return;
-      const plain = [...document.querySelectorAll("#resultTable tr")].map((tr) =>
-        [...tr.children].map((cell) => cell.innerText.replace(/\n/g, " ").trim()).join("\t")
+      const copySource = document.createElement("div");
+      copySource.innerHTML = latestTableHtml.replace(/<br>/g, " ");
+      const plain = [...copySource.querySelectorAll("tr")].map(row =>
+        [...row.cells].map(cell => cell.textContent.trim()).join("\t")
       ).join("\r\n");
-      const table = $("resultTable");
       try {
-        if (table && document.queryCommandSupported?.("copy")) {
-          const range = document.createRange();
-          range.selectNode(table);
-          const selection = window.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
-          const ok = document.execCommand("copy");
-          if (!ok) throw new Error("copy command failed");
-        } else if (navigator.clipboard?.write && window.ClipboardItem) {
+        if (navigator.clipboard?.write && window.ClipboardItem) {
           await navigator.clipboard.write([
             new ClipboardItem({
               "text/html": new Blob([`<!doctype html><html><body>${latestTableHtml}</body></html>`], { type: "text/html" }),
@@ -3383,7 +3578,7 @@
             })
           ]);
         } else if (document.queryCommandSupported?.("copy")) {
-          const holder = document.createElement("div");
+          const holder = copySource;
           holder.style.position = "fixed";
           holder.style.left = "-9999px";
           holder.innerHTML = latestTableHtml;
@@ -3419,7 +3614,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "2026학년도 여름 휴가 중 교육활동 계획.html";
+      a.download = exportName("휴가 중 교육활동 계획.html");
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -3444,7 +3639,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "휴가중_교육활동계획_표.xls";
+      a.download = exportName("휴가중_교육활동계획_표.xls");
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -3454,32 +3649,32 @@
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     }
 
-    function currentRowsForDownload() {
-      if (!latestState) return [];
+    function currentRowsForDownload(payload = currentExportPayload()) {
+      if (!payload) return [];
       const notesByDay = activityNotesByDay(
-        latestState.activities,
-        latestState.vacationStart,
-        latestState.vacationEnd,
-        latestState.holidays
+        payload.activities,
+        payload.planStart,
+        payload.planEnd,
+        payload.holidays
       );
-      const isTwoPerDay = Number(latestState.teachersPerDay) === 2;
+      const isTwoPerDay = Number(payload.teachersPerDay) === 2;
       const rows = [isTwoPerDay
         ? ["월/일", "요일", "교육 활동 계획", "오전", "오후"]
         : ["월/일", "요일", "교육 활동 계획", "근무교사"]];
-      for (const day of eachDay(latestState.vacationStart, latestState.vacationEnd)) {
+      for (const day of eachDay(payload.vacationStart, payload.vacationEnd)) {
         const key = ymd(day);
         const dateCell = `${day.getMonth() + 1}/${day.getDate()}`;
         const weekdayCell = WEEKDAYS_KO[day.getDay()];
         const noteCell = (notesByDay.get(key) || []).join("\n");
         if (isTwoPerDay) {
-          const people = latestState.assignments.get(key) || [];
+          const people = payload.assignments.get(key) || [];
           rows.push([dateCell, weekdayCell, noteCell, personName(people[0]), personName(people[1])]);
         } else {
           rows.push([
             dateCell,
             weekdayCell,
             noteCell,
-            formattedAssignmentNames(latestState.assignments, key, latestState.teachersPerDay).join(", ")
+            formattedAssignmentNames(payload.assignments, key, payload.teachersPerDay).join(", ")
           ]);
         }
       }
@@ -3494,7 +3689,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "휴가중_교육활동계획_표.csv";
+      a.download = exportName("휴가중_교육활동계획_표.csv");
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -3519,16 +3714,23 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "교직원_근무순번_확인표.xls";
+      a.download = exportName("교직원_근무순번_확인표.xls");
       a.click();
       URL.revokeObjectURL(url);
+    });
+
+    $("exportMonth").addEventListener("change", () => {
+      if (!latestState) return;
+      rebuildExportHtml();
+      const range = $("exportMonth").selectedOptions[0].textContent;
+      showToast(`${range} 출력 · 배정표는 그대로 유지됩니다.`);
     });
 
     $("printBtn").addEventListener("click", () => {
       rebuildExportHtml();
       const win = window.open("", "_blank");
       if (!win) {
-        window.print();
+        setStatus("인쇄 창이 차단되었습니다. 팝업을 허용한 뒤 다시 눌러 주세요.", true);
         return;
       }
       win.document.write(fullHtml(latestDocumentHtml));
