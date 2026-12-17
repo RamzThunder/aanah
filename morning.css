@@ -1,5 +1,5 @@
 /* 아침자료함 따로 주소(/morning, 2026-12-17 안건 #15): 듀의 「얌의 모닝브리핑」처럼 파란 카드, 하루 한 장, 폰 화면 먼저.
-   상태 배지 색은 초록(확인)·주황(변경)·회색(미확인)·파랑(이미 알림). 기본 글꼴·버튼·폼은 admin-collab.css를 같이 쓴다. */
+   상태 배지 색은 초록(확인)·주황(변경)·회색(미확인)·파랑(이미 알림). 기본 글꼴·버튼·폼은 /collab.css를 같이 쓴다. */
 body.morning-page{background:#f2f6fc}
 .morning-page main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 .morning-page .bar{background:#f2f6fc}

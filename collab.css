@@ -1,4 +1,5 @@
 /* 비서실: 모바일 카페 게시판 같은 생김새(흰 바탕, 얇은 회색 줄, 큰 글씨, 넉넉한 간격). 색과 그림은 아나! 것만 쓴다. */
+/* 비서실 화면 스타일(대표님 /admin-collab, 비서 /collab-inbox, 아침자료함 /morning이 같이 쓴다). 운영에서 /admin* 주소는 Google 로그인 뒤에 있어서 이 파일은 /admin 밖 주소에 둔다. */
 *{box-sizing:border-box}[hidden]{display:none!important}
 :root{color-scheme:light;--ink:#1d1d1f;--sub:#8b8b92;--line:#ececef;--soft:#f5f6f8;--red:#e5383b;--navy:#193f7c;--bar:56px}
 body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%}
