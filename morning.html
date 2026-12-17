@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f2f6fc">
+  <meta name="apple-mobile-web-app-title" content="아침자료함">
+  <title>아침자료함 · 아나!</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/admin-collab.css?v=20261217-office4">
+  <link rel="stylesheet" href="/morning.css?v=20261217-1">
+</head>
+<body class="morning-page">
+<header class="bar">
+  <span></span>
+  <h1>아침자료함</h1>
+  <button class="icon" id="refresh" type="button" aria-label="새로고침"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+</header>
+<main>
+  <p id="notice" role="status" aria-live="polite"></p>
+  <form class="sheet" id="login" hidden><label>관리자 비밀번호 <input type="password" name="key" required autocomplete="current-password"></label><button class="primary">열기</button></form>
+  <section class="sheet" id="signin" hidden>
+    <p>아침자료함은 비서실과 같은 연결로 열려요.</p>
+    <p><a class="primary-link" id="signin-link" href="/admin-collab">비서실에서 로그인하기</a></p>
+    <p class="mb-help">대표님은 Google로 로그인한 뒤, 비서는 비서실에서 연결한 뒤 이 주소를 다시 열면 돼요.</p>
+  </section>
+  <div id="morningview" hidden></div>
+</main>
+<script type="module" src="/morning-page.mjs?v=20261217-1"></script>
+</body>
+</html>

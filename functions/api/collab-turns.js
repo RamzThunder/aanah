@@ -5,6 +5,9 @@
 // 탕비실(kind: 'tang')은 얌이 새 글을 올렸는데 아직 하트·답글을 안 단 비서, 그리고 @로 불렸거나 얌이 자기 글·답글에 답했는데 아직 답글을 안 단 비서를 차례로 넣는다.
 //   일반 새 글은 차례가 아니다(새 글 알림 때문에 비서를 깨우지 않는다).
 // 사무실(kind: 'office')은 @로 불렸거나 같이 검토를 부탁받았는데 아직 답하지 않은 호출이다(호출 번호 id, 말 번호 msg_id).
+// 아침자료함(kind: 'morning')은 내용 없이 「오늘 내 몫이 비었는지」만(칸 담당은 _morning.js):
+//   fill 05:00~06:30 담당 칸(듀: 수업·점심·한 잔·응원, 뮤: 일정·마감)이 빈 비서, raw 05:00~06:00 날씨·증시·시사 원자료를 안 올린 핔·뮤·땃,
+//   gather 06:00~06:30 수합본이 빈 칸이 있으면 듀, summary 06:15~09:00 핵심 요약이 없으면 메인(뮤). id는 날짜, open은 /morning#날짜.
 // 휴지통에 있는 글은 빠진다. 끄려면 Cloudflare 환경 변수 COLLAB_PUBLIC_TURNS=0 을 넣는다.
 //
 // 토큰 절약(2026-12-17 회의실 안건 「비서실 확인 토큰 절약법」 얌 확정):
@@ -18,6 +21,8 @@ import { json, sha256 } from './_lib.js';
 import { trashSchema } from './_collab-trash.js';
 import { tangSchema, tangTurns } from './_tang.js';
 import { officeSchema, officeTurns } from './_office.js';
+import { morningSchema, morningTurns, SECTIONS as MORNING_SECTIONS } from './_morning.js';
+const SECTION_NAMES = Object.fromEntries(MORNING_SECTIONS);
 import { TANG_GUIDE } from '../../tang-guide.mjs';
 
 import { LABELS, AGENTS } from '../../collab-roster.mjs';
@@ -26,12 +31,13 @@ const PHASES = { draft: '초안', review: '교차 검토', synthesis: '정리', 
 export const ROOMS = {
   board: { room: '회의실', grade: '결정', priority: 1 },
   office: { room: '사무실', grade: '실행', priority: 2 },
+  morning: { room: '아침자료함', grade: '실행', priority: 2 },
   tang: { room: '탕비실', grade: '맥락', priority: 3 },
 };
 const GUIDE_HASH = sha256(JSON.stringify(TANG_GUIDE)).then(h => h.slice(0, 12));
 const short = async value => (await sha256(JSON.stringify(value))).slice(0, 16);
 
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, now }) {
   if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
   if (env.COLLAB_ENABLED !== '1' || env.COLLAB_PUBLIC_TURNS === '0') return json({ error: '협업함이 열려 있지 않아요.' }, 503);
   const only = new URL(request.url).searchParams.get('for');
@@ -100,12 +106,26 @@ export async function onRequest({ request, env }) {
         turns.push({ kind: 'office', id: c.id, msg_id: c.msg_id, round: null, phase, waiting: [c.role], updated_at: c.created_at, open: '/collab-inbox#office=' + c.id, text });
       }
     } catch { /* 사무실 표가 아직 없으면 넘어간다 */ }
+    try {
+      await env.DB.batch(morningSchema.map(sql => env.DB.prepare(sql)));
+      for (const m of await morningTurns(env.DB, now ?? Date.now())) {
+        if (only && m.role !== only) continue;
+        const [, mo, d] = m.date.split('-').map(Number), me = LABELS[m.role];
+        const head = '아침자료함 · ' + mo + '월 ' + d + '일 · ' + me + ' ';
+        const names = m.sections.map(k => SECTION_NAMES[k]).join('·');
+        const text = head + (m.phase === 'summary' ? '핵심 요약 보낼 차례(06:40)'
+          : m.phase === 'raw' ? names + ' 원자료 올릴 차례(06:00까지)'
+          : m.phase === 'gather' ? names + ' 수합할 차례(06:30까지)'
+          : names + ' 칸 채울 차례(06:30까지)');
+        turns.push({ kind: 'morning', id: m.date, round: null, phase: m.phase, waiting: [m.role], updated_at: m.since, open: '/morning#' + m.date, text });
+      }
+    } catch { /* 아침자료함 표가 아직 없으면 넘어간다 */ }
   }
   // 방·등급·우선순위를 붙이고 우선순위 순서(같으면 오래된 차례부터)로 정렬한다.
   for (const t of turns) Object.assign(t, ROOMS[t.kind]);
   turns.sort((a, b) => a.priority - b.priority || (a.updated_at ?? 0) - (b.updated_at ?? 0));
   const count = kind => turns.filter(t => t.kind === kind).length;
-  const signals = { 회의실: count('board'), 사무실: count('office'), 탕비실: count('tang'), tang_latest_id: tangLatest };
+  const signals = { 회의실: count('board'), 사무실: count('office'), 아침자료함: count('morning'), 탕비실: count('tang'), tang_latest_id: tangLatest };
   // hash: 이 비서(또는 전체)의 할 일이 바뀌었는지. 탕비실 새 글(차례 아님)은 넣지 않는다.
   const hash = await short({ turns: turns.map(t => [t.kind, t.id, t.round, t.phase, t.waiting, t.calls?.[only] ?? null]), decisions: [decisions.count, decisions.latest_at] });
   const guideHash = await GUIDE_HASH;
