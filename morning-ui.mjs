@@ -51,7 +51,7 @@ export function createMorning({ root, api, upload, getViewer }) {
     const box = el('header', undefined, 'mb-head');
     const nav = el('div', undefined, 'mb-nav');
     // 오늘은 /morning 그대로(해시 없이), 다른 날은 #날짜. 해시가 바뀌면 화면이 hashchange로 다시 연다.
-    const go = date => { if (date !== data.today) location.hash = '#' + date; else if (location.hash) { history.pushState(null, '', location.pathname); onGo(); } };
+    const go = date => { if (date !== data.today) location.hash = '#' + date; else if (location.hash) { history.pushState(null, '', location.pathname + location.search); onGo(); } };
     const prev = el('button', '‹', 'mb-step'); prev.type = 'button'; prev.setAttribute('aria-label', '전날');
     const next = el('button', '›', 'mb-step'); next.type = 'button'; next.setAttribute('aria-label', '다음 날');
     prev.onclick = () => go(shift(data.date, -1));
