@@ -1,30 +1,5 @@
 /* 아침자료함 따로 주소(/morning, 2026-12-17 안건 #15): 듀의 「얌의 모닝브리핑」처럼 파란 카드, 하루 한 장, 폰 화면 먼저.
-   상태 배지 색은 초록(확인)·주황(변경)·회색(미확인)·파랑(이미 알림). 기본 글꼴·버튼·폼은 아래에 따로 둔다(운영에서 /admin* 파일은 Google 로그인 뒤에 있어 못 불러온다). */
-/* 기본(비서실 admin-collab.css에서 옮겨 옴). 운영에서는 /admin* 주소가 Google 로그인(Access) 뒤에 있어서 아침자료함은 그 파일을 쓰지 않는다. */
-*{box-sizing:border-box}[hidden]{display:none!important}
-:root{color-scheme:light;--ink:#1d1d1f;--sub:#8b8b92;--line:#ececef;--soft:#f5f6f8;--red:#e5383b;--navy:#193f7c;--bar:56px}
-body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%}
-main{max-width:720px;margin:auto;padding:0 0 calc(88px + env(safe-area-inset-bottom))}
-a{color:inherit}
-button,input,textarea,select{font:inherit;color:inherit}
-button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;min-height:44px}
-.primary{background:var(--navy);border-color:var(--navy);color:#fff}
-button:disabled{opacity:.5;cursor:wait}
-:focus-visible{outline:3px solid #6f9ee0;outline-offset:2px}
-svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.icon{border:0;background:none;border-radius:50%;min-width:48px;min-height:48px;padding:0;display:inline-grid;place-items:center;font-size:1.3rem;font-weight:400}
-
-/* 위쪽 게시판 이름 줄 */
-.bar{position:sticky;top:0;z-index:30;display:grid;grid-template-columns:56px 1fr 56px;align-items:center;height:var(--bar);background:#fff;border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
-.bar h1{margin:0;text-align:center;font-size:1.12rem;font-weight:600;letter-spacing:-.01em}
-.bar .icon{justify-self:center}
-
-#notice{margin:0;padding:10px 20px;color:#555;font-size:.92rem;background:var(--soft);border-bottom:1px solid var(--line)}#notice:empty{display:none}
-.sheet{margin:0;padding:16px 20px;border-bottom:1px solid var(--line)}
-form{display:grid;gap:12px;margin-top:12px}form>button{justify-self:start}
-label{font-weight:600;font-size:.95rem}
-input:not([type=checkbox]),textarea,select{display:block;width:100%;margin-top:6px;padding:10px 12px;border:1px solid #dcdce0;border-radius:10px;background:#fff;font-weight:400}
-select{width:auto;min-width:8em}
+   상태 배지 색은 초록(확인)·주황(변경)·회색(미확인)·파랑(이미 알림). 기본 글꼴·버튼·폼은 /collab.css를 같이 쓴다. */
 body.morning-page{background:#f2f6fc}
 .morning-page main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
 .morning-page .bar{background:#f2f6fc}
