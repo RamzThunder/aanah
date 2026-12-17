@@ -7,7 +7,7 @@ import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-mem
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
-import { loadCallContext, loadOffice, officeSchema, officeWrite } from '../_office.js';
+import { loadCallContext, loadOffice, officeSchema, officeStamp, officeWrite } from '../_office.js';
 import { loadMorning, morningAudioRead, morningAudioWrite, morningSchema, morningWrite, validDate, MAX_AUDIO_BYTES } from '../_morning.js';
 
 import { AGENTS } from '../../../collab-roster.mjs';
@@ -152,20 +152,27 @@ async function handle(context) {
     if (url.searchParams.get('office') === '1') {
       if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 사무실을 쓸 수 있어요.',403);
       if (request.method === 'GET') {
+        // ?stamp=지난 값: 그 뒤로 바뀐 게 없으면 짧게 답한다(화면의 15초 다시 보기용). 바뀌었으면 평소처럼 다 주고 새 stamp를 붙인다.
+        const stamp = await officeStamp(DB);
+        if (url.searchParams.get('stamp') === stamp) return ok({ unchanged: true, stamp });
+        const withStamp = async res => {
+          if (res.status !== 200) return res;
+          return ok({ ...(await res.json()), stamp });
+        };
         if (url.searchParams.has('call')) {
           const call = Number(url.searchParams.get('call'));
           if (!validId(call)) return fail('잘못된 호출 번호예요.');
-          return await loadCallContext(DB, viewer, { call });
+          return await withStamp(await loadCallContext(DB, viewer, { call }));
         }
         // 호출 대화 하나(내가 건 호출 등): &group=대화 번호(부른 말 번호)
         if (url.searchParams.has('group')) {
           const group = Number(url.searchParams.get('group'));
           if (!validId(group)) return fail('잘못된 호출 번호예요.');
-          return await loadCallContext(DB, viewer, { group });
+          return await withStamp(await loadCallContext(DB, viewer, { group }));
         }
         const raw = url.searchParams.get('before'), before = raw === null ? null : Number(raw);
         if (raw !== null && !validId(before)) return fail('잘못된 페이지 번호예요.');
-        return ok(await loadOffice(DB, viewer, { before }));
+        return ok({ ...(await loadOffice(DB, viewer, { before })), stamp });
       }
       const input = await readInput(request);
       if (!input) return fail('올바른 JSON을 보내주세요.');
