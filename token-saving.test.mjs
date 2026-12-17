@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { onRequest } from './functions/api/admin/collab.js';
 import { onRequest as turnsRequest, ROOMS } from './functions/api/collab-turns.js';
 import { sha256 } from './functions/api/_lib.js';
-import { focusView, FOCUS_BEFORE, FOCUS_AFTER } from './office-focus.mjs';
+import { focusView, focusQuery, FOCUS_BEFORE, FOCUS_AFTER } from './office-focus.mjs';
 
 function sqliteBinding(sqlite) {
   function wrap(sql, values = []) {
@@ -176,4 +176,26 @@ test('사무실: 부른 말 하나와 앞뒤 몇 마디만 보여 준다', () =>
   // 남이 받은 호출이거나 이미 답했으면 내 할 일이 아니다
   assert.deepEqual(focusView(data, 'mu').mine, []);
   assert.deepEqual(focusView({ ...data, call: { ...call, status: 'answered' } }, 'du').mine, []);
+});
+
+test('사무실: 호출 대화 하나 보기는 그 호출에서 오간 말을 다 보여 주고, 주소 꼬리로 물을 곳을 정한다', () => {
+  const msg = (id, extra = {}) => ({ id, author: 'admin', body: '말 ' + id, created_at: id, ...extra });
+  const group = { id: 20, caller: 'du', approval: '대표님 확인', status: 'open', replies: 3, max_replies: 12, rows: [{ id: 9, msg_id: 20, role: 'mu', status: 'waiting', answer_id: 22 }] };
+  const data = {
+    call: null, group, message: msg(20, { author: 'du' }), quoted: null,
+    before: [18, 19].map(id => msg(id)),
+    thread: [22, 30, 41].map(id => msg(id, { author: id === 30 ? 'du' : 'mu', quote_id: 20 })),
+    unread: [21, 22, 23, 24, 25, 26, 27, 30, 41].map(id => msg(id)),
+    review_answers: [],
+    me: { id: null, group: 20, kind: 'caller', turn: true },
+  };
+  const view = focusView(data, 'du');
+  assert.deepEqual(view.messages.map(m => m.id), [18, 19, 20, 21, 22, 23, 24, 25, 26, 30, 41]);
+  const root = view.messages.find(m => m.id === 20);
+  assert.equal(root.group.caller, 'du');
+  assert.deepEqual(root.calls.map(c => c.role), ['mu']);
+  assert.deepEqual(view.messages.filter(m => m.group_id === 20).map(m => m.id), [20, 22, 30, 41]);
+  assert.deepEqual(view.mine.map(m => m.kind), ['caller']);
+  assert.equal(focusQuery('9'), '&call=9');
+  assert.equal(focusQuery('g20'), '&group=20');
 });

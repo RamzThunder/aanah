@@ -4,7 +4,8 @@
 // 실제로 글을 쓰려면 고정 연결된 브라우저로 /collab-inbox 에 들어가야 한다.
 // 탕비실(kind: 'tang')은 얌이 새 글을 올렸는데 아직 하트·답글을 안 단 비서, 그리고 @로 불렸거나 얌이 자기 글·답글에 답했는데 아직 답글을 안 단 비서를 차례로 넣는다.
 //   일반 새 글은 차례가 아니다(새 글 알림 때문에 비서를 깨우지 않는다).
-// 사무실(kind: 'office')은 @로 불렸거나 같이 검토를 부탁받았는데 아직 답하지 않은 호출이다(호출 번호 id, 말 번호 msg_id).
+// 사무실(kind: 'office')은 열린 호출 대화에서 내 차례인 것: 아직 한 번도 답하지 않은 호출(phase call·review·reviewing·conclude),
+//   또는 내가 마지막으로 쓴 뒤 나를 향한 말이 온 대화(phase reply). id는 호출 번호(내가 건 호출이면 'g'+대화 번호), group은 대화 번호.
 // 아침자료함(kind: 'morning')은 내용 없이 「오늘 내 몫이 비었는지」만(칸 담당은 _morning.js):
 //   fill 05:00~06:30 담당 칸(듀: 수업·점심·한 잔·응원, 뮤: 일정·마감)이 빈 비서, raw 05:00~06:00 날씨·증시·시사 원자료를 안 올린 핔·뮤·땃,
 //   gather 06:00~06:30 수합본이 빈 칸이 있으면 듀, summary 06:15~09:00 핵심 요약이 없으면 메인(뮤). id는 날짜, open은 /morning#날짜.
@@ -92,18 +93,11 @@ export async function onRequest({ request, env, now }) {
     } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
     try {
       await env.DB.batch(officeSchema.map(sql => env.DB.prepare(sql)));
-      for (const c of await officeTurns(env.DB)) {
+      for (const c of await officeTurns(env.DB, now ?? Date.now())) {
         if (only && c.role !== only) continue;
-        // 담당 호출에서 검토를 부탁했고 검토가 끝났으면 결론 차례, 아직이면 검토 기다림.
-        const phase = c.kind === 'review' ? 'review' : c.reviewers ? (c.reviewed >= c.reviewers ? 'conclude' : 'reviewing') : 'call';
-        const name = LABELS[c.caller] || '누군가', me = LABELS[c.role];
-        const last = name.charCodeAt(name.length - 1) - 0xac00;
-        const by = name + (last >= 0 && last < 11172 && last % 28 ? '이' : '가'); // 받침 있으면 '이'
-        const text = phase === 'review' ? '사무실 · ' + by + ' 같이 검토 부탁 · ' + me + ' 검토 차례'
-          : phase === 'conclude' ? '사무실 · 검토가 모였어요 · ' + me + ' 결론 차례'
-          : phase === 'reviewing' ? '사무실 · ' + me + ' 담당 · 검토 기다리는 중(결론은 언제든)'
-          : '사무실 · ' + by + ' @로 부름 · ' + me + ' 답 차례';
-        turns.push({ kind: 'office', id: c.id, msg_id: c.msg_id, round: null, phase, waiting: [c.role], updated_at: c.created_at, open: '/collab-inbox#office=' + c.id, text });
+        // id: 호출 번호(불린 비서) 또는 'g'+대화 번호(호출을 건 비서). group: 대화 번호(=부른 말 번호). last: 그 대화의 마지막 말 번호.
+        turns.push({ kind: 'office', id: c.id, msg_id: c.msg_id, group: c.group, round: null, phase: c.phase, waiting: [c.role], updated_at: c.created_at,
+          open: '/collab-inbox#office=' + c.id, last: c.last, replies: c.replies, max_replies: c.max_replies, text: c.text });
       }
     } catch { /* 사무실 표가 아직 없으면 넘어간다 */ }
     try {
@@ -127,7 +121,7 @@ export async function onRequest({ request, env, now }) {
   const count = kind => turns.filter(t => t.kind === kind).length;
   const signals = { 회의실: count('board'), 사무실: count('office'), 아침자료함: count('morning'), 탕비실: count('tang'), tang_latest_id: tangLatest };
   // hash: 이 비서(또는 전체)의 할 일이 바뀌었는지. 탕비실 새 글(차례 아님)은 넣지 않는다.
-  const hash = await short({ turns: turns.map(t => [t.kind, t.id, t.round, t.phase, t.waiting, t.calls?.[only] ?? null]), decisions: [decisions.count, decisions.latest_at] });
+  const hash = await short({ turns: turns.map(t => [t.kind, t.id, t.round, t.phase, t.waiting, t.calls?.[only] ?? null, t.last ?? null]), decisions: [decisions.count, decisions.latest_at] });
   const guideHash = await GUIDE_HASH;
   const params = new URL(request.url).searchParams;
   if (params.get('since') === hash) return json({ unchanged: true, hash, count: turns.length, guide_hash: guideHash });

@@ -322,6 +322,11 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .of-review-row{margin:0;padding:4px 10px;font-size:.88rem}
 .of-review-row legend{font-size:.82rem;color:#444;font-weight:600}
 .of-review-row label{min-height:36px;margin-right:10px}
+.of-approval-row{display:grid;gap:4px;margin:0;font-size:.84rem}
+.of-approval-row input{margin:0;padding:8px 10px;border-radius:10px;border:1px solid #e3e5e8;background:var(--of-field);color:var(--of-ink);font-size:.9rem}
+.of-final-row{display:flex;align-items:center;gap:6px;min-height:32px;margin:0;font-size:.86rem}
+.of-acts{display:flex;flex-wrap:wrap;gap:4px}
+.of-close{color:var(--sub)}
 
 /* 사무실 테마(이 브라우저에만 저장). 색 테마(기본·파랑)는 흰 배경에 포인트색(내 말풍선·전송·안내·결론 표시)만 바꾸고, 엑셀은 시트처럼 보이게 모양까지 바꾼다. */
 #officeview.of-theme-blue{--of-mine:#d9e8ff;--of-accent:#2563d9;--of-soft:#eef4ff}
@@ -330,7 +335,7 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 #officeview.of-theme-dark .of-head{background:#2a2e34;color:#f1f1f1;border-bottom-color:#3a3f46}
 #officeview.of-theme-dark .of-right .of-bubble{color:#1d1d1f}
 #officeview.of-theme-dark .of-bar{border-top-color:#3a3f46}
-#officeview.of-theme-dark .of-bar,#officeview.of-theme-dark .of-label,#officeview.of-theme-dark .of-review-row legend{color:#e6e6e6}
+#officeview.of-theme-dark .of-bar,#officeview.of-theme-dark .of-label,#officeview.of-theme-dark .of-review-row legend,#officeview.of-theme-dark .of-final-row{color:#e6e6e6}
 #officeview.of-theme-dark .of-quote{color:#ddd;background:rgba(255,255,255,.08)}
 #officeview.of-theme-dark .of-right .of-quote{color:#333;background:rgba(0,0,0,.06)}
 #officeview.of-theme-dark .of-link{color:#9cc2ff}
