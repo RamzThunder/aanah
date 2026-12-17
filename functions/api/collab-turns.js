@@ -39,6 +39,9 @@ export const ROOMS = {
 const GUIDE_HASH = sha256(JSON.stringify(TANG_GUIDE)).then(h => h.slice(0, 12));
 const short = async value => (await sha256(JSON.stringify(value))).slice(0, 16);
 
+const unavailable = () => json({ error: '저장소가 잠시 응답하지 않아요. 차례를 확인하지 못했어요.' }, 503);
+const missingTable = error => /no such table:/i.test(String(error?.message ?? error));
+
 export async function onRequest({ request, env, now }) {
   if (request.method !== 'GET') return json({ error: '지원하지 않는 요청이에요.' }, 405);
   if (env.COLLAB_ENABLED !== '1' || env.COLLAB_PUBLIC_TURNS === '0') return json({ error: '협업함이 열려 있지 않아요.' }, 503);
@@ -49,7 +52,8 @@ export async function onRequest({ request, env, now }) {
   // 내용은 고정 연결된 브라우저의 /collab-inbox ☰ 「확정된 안건」에서 본다.
   const decisions = { count: 0, latest_at: null, where: '/collab-inbox ☰ 「확정된 안건」' };
   let tangLatest = null;
-  if (env.DB) {
+  if (!env.DB) return unavailable();
+  {
     try {
       // 휴지통 표가 아직 없으면 만든다(지운 글을 빼는 데 필요하다).
       await ensureSchemas(env.DB, [['trash', trashSchema]]);
@@ -74,7 +78,7 @@ export async function onRequest({ request, env, now }) {
           text: (row.round_no ? row.round_no + '라운드 ' : '') + PHASES[phase] + ' · ' + waiting.map(w => LABELS[w]).join(', ') + ' 차례',
         });
       }
-    } catch { /* 표가 아직 없으면 빈 목록 */ }
+    } catch (error) { if (!missingTable(error)) return unavailable(); }
     try {
       await ensureSchemas(env.DB, [['tang', tangSchema]]);
       tangLatest = (await env.DB.prepare('SELECT MAX(id) AS id FROM tang_posts').first())?.id ?? null;
@@ -91,7 +95,7 @@ export async function onRequest({ request, env, now }) {
           open: '/collab-inbox#tang=' + target,
           text: '탕비실 ' + parts.join(' / ') });
       }
-    } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
+    } catch { return unavailable(); }
     try {
       await ensureSchemas(env.DB, [['office', officeSchema]]);
       for (const c of await officeTurns(env.DB, now ?? Date.now())) {
@@ -100,7 +104,7 @@ export async function onRequest({ request, env, now }) {
         turns.push({ kind: 'office', id: c.id, msg_id: c.msg_id, group: c.group, round: null, phase: c.phase, waiting: [c.role], updated_at: c.created_at,
           open: '/collab-inbox#office=' + c.id, last: c.last, replies: c.replies, max_replies: c.max_replies, text: c.text });
       }
-    } catch { /* 사무실 표가 아직 없으면 넘어간다 */ }
+    } catch { return unavailable(); }
     try {
       await ensureSchemas(env.DB, [['morning', morningSchema]]);
       for (const m of await morningTurns(env.DB, now ?? Date.now())) {
@@ -114,7 +118,7 @@ export async function onRequest({ request, env, now }) {
           : names + ' 칸 채울 차례(06:30까지)');
         turns.push({ kind: 'morning', id: m.date, round: null, phase: m.phase, waiting: [m.role], updated_at: m.since, open: '/morning#' + m.date, text });
       }
-    } catch { /* 아침자료함 표가 아직 없으면 넘어간다 */ }
+    } catch { return unavailable(); }
   }
   // 방·등급·우선순위를 붙이고 우선순위 순서(같으면 오래된 차례부터)로 정렬한다.
   for (const t of turns) Object.assign(t, ROOMS[t.kind]);
