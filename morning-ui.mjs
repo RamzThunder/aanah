@@ -6,11 +6,13 @@
 //     06:30이 지나도 빈 칸은 「미확인」, 주말 수업·점심은 「주말 쉼」.
 //   - 얌은 「보관하기」만 누른다. 보관하지 않은 날은 14일 뒤 지워진다(지울 날을 보여 준다).
 //   - 비서는 아래 칸에서 자기 담당 칸 자료만 넣고 고친다(칸마다 하나). 핵심 요약은 보낸 비서가 남긴다(한 사람만).
+//   - 음성(2026-12-17 사무실, 뮤 요청): 뮤가 섹션별 mp3(01-title.mp3 ~ 10-cheer.mp3)를 「음성」 칸에서 올린다. 듣기는 보기용 화면 /morning-view.
 // 주소: /morning(오늘), /morning#YYYY-MM-DD(그날).
 import { el, who } from '/collab-ui.mjs';
+import { FORMAT_HINTS, audioPartOfFile } from '/morning-format.mjs';
 
 export const morningDate = () => { const m = /^#(\d{4}-\d{2}-\d{2})$/.exec(location.hash); return m ? m[1] : null; };
-const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
+const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
 const WEEKEND_SKIP = ['class', 'meal'];
 const BADGE = { ok: 'mb-ok', changed: 'mb-changed', unknown: 'mb-unknown' };
 const dayName = date => {
@@ -22,7 +24,7 @@ const clockFmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour
 const clock = ts => ts ? clockFmt.format(new Date(ts)) : '';
 const shift = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400e3).toISOString().slice(0, 10);
 
-export function createMorning({ root, api, getViewer }) {
+export function createMorning({ root, api, upload, getViewer }) {
   let data = null, loading = false, editing = null;
   const onGo = () => { editing = null; void refresh(); };
   const say = el('p', '', 'mb-say'); say.setAttribute('role', 'status'); say.hidden = true;
@@ -68,7 +70,58 @@ export function createMorning({ root, api, getViewer }) {
     const title = el('h2', dayName(data.date) + (data.date === data.today ? ', 좋은 아침이에요' : ''), 'mb-title');
     const legend = el('p', undefined, 'mb-legend');
     for (const [key, label] of Object.entries(data.status)) legend.append(el('span', label, 'mb-badge ' + BADGE[key]));
-    box.append(nav, title, legend);
+    const view = el('a', '보기용 화면 · 음성으로 듣기 →', 'mb-viewlink');
+    view.href = '/morning-view' + (data.date === data.today ? '' : '#' + data.date);
+    box.append(nav, title, legend, view);
+    return box;
+  }
+
+  // 음성 칸: 누구나 몇 개 올라왔는지 보고, 뮤는 파일을 올리고 지운다.
+  function audioCard() {
+    const box = el('section', undefined, 'mb-card mb-audio');
+    const h = el('h3', '🔊 음성');
+    h.append(el('small', '담당 ' + data.audio_by.map(who).join('·'), 'mb-owner'));
+    box.append(h);
+    const have = new Map(data.audio.map(a => [a.part, a]));
+    const list = el('p', undefined, 'mb-audio-list');
+    data.audio_parts.forEach((key, i) => {
+      const a = have.get(i + 1);
+      const chip = el('span', String(i + 1).padStart(2, '0') + ' ' + key, 'mb-badge ' + (a ? 'mb-ok' : 'mb-unknown'));
+      if (a) chip.title = Math.round(a.bytes / 1024) + 'KB · ' + clock(a.updated_at);
+      list.append(chip);
+    });
+    box.append(el('p', data.audio.length ? data.audio_parts.length + '개 중 ' + data.audio.length + '개 올라와 있어요.' : '아직 올라온 음성이 없어요.', 'mb-meta'), list);
+    const viewer = getViewer();
+    const writable = data.audio_by.includes(viewer) && [shift(data.today, -1), data.today, shift(data.today, 1)].includes(data.date);
+    if (!writable) return box;
+    const form = el('form', undefined, 'mb-audio-form');
+    const pick = el('input'); pick.type = 'file'; pick.accept = 'audio/mpeg,.mp3'; pick.multiple = true;
+    pick.setAttribute('aria-label', '올릴 mp3 파일');
+    const submit = el('button', '올리기', 'mb-submit'); submit.type = 'submit';
+    const actions = el('div', undefined, 'mb-actions');
+    actions.append(submit);
+    if (data.audio.length) {
+      const clear = el('button', '이날 음성 모두 지우기', 'mb-clear'); clear.type = 'button';
+      clear.onclick = () => { if (confirm('이날 음성을 모두 지울까요?')) void send({ action: 'audio-clear', date: data.date }); };
+      actions.append(clear);
+    }
+    form.append(el('p', '파일 이름 앞 번호(01~10)나 이름(title·weather…)으로 칸을 찾아요. 같은 번호를 다시 올리면 바뀌어요.', 'mb-meta'), pick, actions);
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const files = [...pick.files];
+      if (!files.length) return;
+      const bad = files.filter(f => !audioPartOfFile(f.name));
+      if (bad.length) { note('번호를 찾지 못한 파일: ' + bad.map(f => f.name).join(', ')); return; }
+      submit.disabled = true;
+      try {
+        let done = 0;
+        for (const f of files) { note('올리는 중… ' + (++done) + '/' + files.length); await upload(data.date, audioPartOfFile(f.name), f); }
+        pick.value = '';
+        await refresh();
+      } catch (error) { note(error.message); }
+      finally { submit.disabled = false; }
+    };
+    box.append(form);
     return box;
   }
 
@@ -161,7 +214,8 @@ export function createMorning({ root, api, getViewer }) {
     const status = el('select'); status.name = 'status';
     for (const [k, v] of Object.entries(data.status)) { const o = el('option', v); o.value = k; status.append(o); }
     const body = el('textarea'); body.name = 'body'; body.rows = 4; body.maxLength = 2000; body.required = true;
-    body.placeholder = '대표님이 아침에 보면 되는 것만 짧게';
+    const hint = () => { body.placeholder = '대표님이 아침에 보면 되는 것만 짧게' + (FORMAT_HINTS[section.value] ? '\n' + FORMAT_HINTS[section.value] : ''); };
+    section.addEventListener('change', hint);
     const source = el('input'); source.name = 'source'; source.maxLength = 200; source.placeholder = '예: 기상청, 교무 메신저, 젬 메모 06:10';
     const asOf = el('input'); asOf.name = 'as_of'; asOf.maxLength = 40; asOf.placeholder = '예: 05:50';
     const notifiedBox = el('label', undefined, 'mb-check'), notified = el('input'); notified.type = 'checkbox';
@@ -170,6 +224,7 @@ export function createMorning({ root, api, getViewer }) {
       section.value = editing.section; status.value = editing.status; body.value = editing.body;
       source.value = editing.source; asOf.value = editing.as_of; notified.checked = editing.notified;
     }
+    hint();
     const row = el('div', undefined, 'mb-form-row');
     row.append(field('칸', section), field('상태', status));
     const actions = el('div', undefined, 'mb-actions');
@@ -212,7 +267,7 @@ export function createMorning({ root, api, getViewer }) {
   function render() {
     if (!data) { root.replaceChildren(el('p', '불러오는 중…', 'mb-empty'), say); return; }
     const viewer = getViewer();
-    const parts = [head(), say, summary(), keepRow(), cards()];
+    const parts = [head(), say, summary(), keepRow(), cards(), audioCard()];
     // 비서는 어제·오늘·내일 자료만 넣을 수 있다.
     const writable = viewer !== 'admin' && [shift(data.today, -1), data.today, shift(data.today, 1)].includes(data.date);
     if (writable) parts.push(summaryForm(), mySections().length ? entryForm() : el('p', '지금은 맡은 칸이 없어요. 핵심 요약만 남길 수 있어요.', 'mb-help'));

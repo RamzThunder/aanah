@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#eaf2fd">
+  <meta name="apple-mobile-web-app-title" content="아침 브리핑">
+  <title>아침 브리핑 · 아나!</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/collab.css?v=20261217-1">
+  <link rel="stylesheet" href="/morning-view.css?v=20261217-1">
+</head>
+<body class="mv-page">
+<div class="mv-player" id="player" role="region" aria-label="음성 재생"></div>
+<main class="mv-main">
+  <p id="notice" role="status" aria-live="polite"></p>
+  <form class="sheet" id="login" hidden><label>관리자 비밀번호 <input type="password" name="key" required autocomplete="current-password"></label><button class="primary">열기</button></form>
+  <section class="sheet" id="signin" hidden>
+    <p>아침 브리핑은 비서실과 같은 연결로 열려요.</p>
+    <p><a class="primary-link" href="/admin-collab">비서실에서 로그인하기</a></p>
+  </section>
+  <div id="view" hidden></div>
+</main>
+<script type="module" src="/morning-view.mjs?v=20261217-1"></script>
+</body>
+</html>

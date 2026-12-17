@@ -7,7 +7,7 @@ import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_c
 import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
 import { loadCallContext, loadOffice, officeSchema, officeWrite } from '../_office.js';
-import { loadMorning, morningSchema, morningWrite, validDate } from '../_morning.js';
+import { loadMorning, morningAudioRead, morningAudioWrite, morningSchema, morningWrite, validDate, MAX_AUDIO_BYTES } from '../_morning.js';
 
 import { AGENTS } from '../../../collab-roster.mjs';
 const AGENT_TOPICS_PER_DAY = 3; // 비서 한 명이 하루(한국 시각)에 올릴 수 있는 새 안건 수
@@ -62,6 +62,23 @@ export async function readInput(request, max = 24576) {
     const parsed = JSON.parse(raw + decoder.decode());
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
   } catch { return null; }
+}
+
+// 파일 그대로 받기(아침자료함 음성). max를 넘으면 null.
+export async function readBytes(request, max) {
+  if (Number(request.headers.get('content-length')) > max || !request.body) return null;
+  const reader = request.body.getReader(), chunks = [];
+  let total = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if ((total += value.byteLength) > max) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+  return out;
 }
 
 let setup = new WeakMap();
@@ -152,6 +169,13 @@ async function handle(context) {
     // 아침자료함(2026-12-17 안건 #15 확정): 얌과 고정 연결된 비서만. 비서는 칸마다 자기 자료를 넣고, 얌은 보고 보관만 누른다.
     if (url.searchParams.get('morning') === '1') {
       if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 아침자료함을 쓸 수 있어요.',403);
+      // 음성(mp3): GET은 파일 받기, POST는 뮤가 파일 올리기(본문이 mp3 바이트 그대로).
+      if (url.searchParams.has('audio')) {
+        const part = url.searchParams.get('audio'), date = url.searchParams.get('date') ?? undefined;
+        if (request.method === 'GET') return await morningAudioRead(DB, { part, date });
+        const bytes = await readBytes(request, MAX_AUDIO_BYTES);
+        return await morningAudioWrite(DB, viewer, { part, date, mime: (request.headers.get('content-type') || '').split(';')[0].trim(), bytes });
+      }
       if (request.method === 'GET') {
         const date = url.searchParams.get('date');
         if (date !== null && !validDate(date)) return fail('날짜는 YYYY-MM-DD로 보내 주세요.');
