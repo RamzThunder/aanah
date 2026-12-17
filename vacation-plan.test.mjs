@@ -8,7 +8,7 @@ const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
   script.slice(script.indexOf("    function currentRowsForDownload("), script.indexOf('    onClick("downloadCsvBtn"')) +
   script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
-  "\nreturn { combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
+  "\nreturn { removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -204,7 +204,7 @@ test("통합 대상자를 먼저 정한 뒤 1월 희망을 반영하고 여름 �
 });
 
 test("2월이 불가능한 미근무자에게 1월 자리를 주고 다른 미근무자를 2월로 옮긴다", () => {
-  const result = joined({ priority: ["라"], blocked: [["2027-2-1", "나", "all"]] });
+  const result = joined({ blocked: [["2027-2-1", "나", "all"]] });
   assert.deepEqual(joinedNames(result), ["나", "라"]);
   assert.equal(result.total, 2);
   assert.equal(result.vacant, 0);
@@ -293,4 +293,42 @@ test("겹치는 기간, 역순과 미입력은 거부하고 연속된 두 방학
   assert.throws(() => app.combinedPeriods(day(1), null, day(4), day(5)));
   const periods = app.combinedPeriods(day(1), day(2), day(3), day(3));
   assert.equal(app.planDays({ periods }).length, 3);
+});
+
+test("통합 배정에서 여러 바퀴 돌아도 1월 우선 교사는 2월 오전·오후에 들어가지 않는다", () => {
+  const result = joined({ priority: ["라", "나"], perDay: 2, end: 5 });
+  assert.equal(result.vacant, 0);
+  assert.deepEqual(names(result.assignments.get("2027-1-29")), ["라", "나"]);
+  for (const [key, people] of result.assignments) {
+    if (key.startsWith("2027-2-")) assert.deepEqual(names(people).sort(), ["가", "다"]);
+  }
+});
+
+test("1월 자리가 부족해도 1월 우선 교사를 2월로 옮기지 않는다", () => {
+  const limited = joined({ priority: ["라"], blocked: [["2027-2-1", "나", "all"]] });
+  assert.deepEqual(joinedNames(limited), ["라", "다"]);
+  const all = joined({ priority: names(staff), end: 3 });
+  assert.equal(all.vacant, 3);
+  assert.deepEqual(joinedNames(all), ["라"]);
+});
+
+test("2월만 별도 생성해도 같은 해의 1월 우선 명단이 적용된다", () => {
+  const app = setup({}, { getItem: key => key === "vacationPlanJanuaryPriority" ?
+    JSON.stringify({ 2027: ["가", "다"] }) : null });
+  const start = new Date(2027, 1, 1), end = new Date(2027, 1, 5);
+  const jan = app.januarySettings(start, end, staff);
+  assert.equal(jan.hasJanuary, false);
+  const result = app.regenerateTeachers(staff, new Map(), 1, start, end, new Set(), new Map(), new Map(), jan.names);
+  assert.deepEqual(joinedNames(result), ["나", "라", "나", "라", "나"]);
+});
+
+test("이전 표의 2월 충돌만 해제하고 1월과 다른 사람의 고정 근무는 유지한다", () => {
+  const state = { january: { names: new Set(["라"]) },
+    assignments: new Map([["2027-1-29", [staff[3]]], ["2027-2-1", [staff[3], staff[1]]]]),
+    pinnedSlots: new Map([["2027-1-29", new Set([0])], ["2027-2-1", new Set([0, 1])]]) };
+  assert.match(planner().removeFebruaryConflicts(state), /고정 1건/);
+  assert.deepEqual(state.assignments.get("2027-2-1"), [null, staff[1]]);
+  assert.deepEqual([...state.pinnedSlots.get("2027-2-1")], [1]);
+  assert.deepEqual([...state.pinnedSlots.get("2027-1-29")], [0]);
+  assert.equal(planner().removeFebruaryConflicts(state), "");
 });

@@ -1168,10 +1168,33 @@
     }
 
     function januarySettings(start, end, staff, periods) {
-      const year = planDays({ vacationStart: start, vacationEnd: end, periods }).find(day => day.getMonth() === 0)?.getFullYear();
+      const days = planDays({ vacationStart: start, vacationEnd: end, periods });
+      const hasJanuary = days.some(day => day.getMonth() === 0);
+      const year = days.find(day => day.getMonth() === 0 || day.getMonth() === 1)?.getFullYear();
       const saved = readJsonStorage(JANUARY_KEY, {})[year];
       const names = new Set(staff.filter(person => Array.isArray(saved) && saved.includes(person.name)).map(person => person.name));
-      return { year, names };
+      return { year, names, hasJanuary };
+    }
+
+    function excludedInFebruary(day, name, januaryNames) {
+      return day.getMonth() === 1 && januaryNames.has(name);
+    }
+
+    // 이전 버전에서 저장한 2월 배정과 고정도 새 배정표에 남지 않도록 한다.
+    function removeFebruaryConflicts(state) {
+      let removed = 0, fixed = 0;
+      for (const [key, people] of state.assignments) {
+        const day = parseYmd(key);
+        const pins = state.pinnedSlots.get(key);
+        people.forEach((person, index) => {
+          if (!person || !excludedInFebruary(day, personName(person), state.january.names)) return;
+          people[index] = null;
+          removed++;
+          if (pins?.delete(index)) fixed++;
+        });
+        if (pins && !pins.size) state.pinnedSlots.delete(key);
+      }
+      return removed ? `1월 우선 대상자의 2월 배정 ${removed}건(고정 ${fixed}건 포함)을 미리보기에서 뺐습니다. 순번을 다시 생성한 뒤 저장하세요.` : "";
     }
 
     function saveJanuarySettings({ year, names }) {
@@ -2003,7 +2026,7 @@
         const day = parseYmd(key);
         for (const index of pinned.get(key) || []) {
           const fixed = existing.get(key)?.[index];
-          if (!fixed) continue;
+          if (!fixed || excludedInFebruary(day, fixed.name, januaryNames)) continue;
           people[index] = { ...fixed };
           if (day.getMonth() === 0) fixedJanuary.add(fixed.name);
         }
@@ -2013,7 +2036,7 @@
           if (people[index]) continue;
           const node = [];
           connect(node, finish);
-          slots.push({ key, index, node, people, january: day.getMonth() === 0 });
+          slots.push({ key, day, index, node, people, january: day.getMonth() === 0 });
         }
       }
 
@@ -2039,6 +2062,8 @@
         const linked = new Set();
         for (const [position, slot] of slots.entries()) {
           const { key, index, people, node, january } = slot;
+          // 모든 순환에서 2월로 가는 경로를 만들지 않는다. 재배치 때도 같은 제한이 적용된다.
+          if (excludedInFebruary(slot.day, person.name, januaryNames)) continue;
           if (isUnavailableForSlot(unavailable, key, person.name, slotKeyForIndex(index, perDay))) continue;
           if (!isAdmin(person) && people.some(p => p?.name === person.name)) continue;
           // 일반 교사는 날짜당 한 자리만 통과할 수 있다. 관리자는 오전·오후를 따로 허용한다.
@@ -2091,7 +2116,7 @@
         const people = Array(slotCount).fill(null);
 
         for (const index of fixedSlots) {
-          if (!oldPeople[index]) continue;
+          if (!oldPeople[index] || excludedInFebruary(day, oldPeople[index].name, januaryNames)) continue;
           const pinnedPerson = { ...oldPeople[index] };
           people[index] = pinnedPerson;
           // 고정 근무도 대기열 순번을 그대로 소진시켜, 한 바퀴를 돌기 전에 같은 사람이 두 번 근무하지 않게 한다.
@@ -2113,6 +2138,7 @@
             let bestScore = Infinity;
             for (let i = 0; i < queue.length; i++) {
               const candidate = queue[i];
+              if (excludedInFebruary(day, candidate.name, januaryNames)) continue;
               if (isUnavailableForSlot(unavailableByDay, key, candidate.name, slotKeyForIndex(slot, teachersPerDay))) continue;
               if (!isAdmin(candidate) && people.some((item) => personName(item) === candidate.name)) continue;
               if (!preferJanuary || (!january && !december)) {
@@ -2308,6 +2334,10 @@
       if (!latestState) return;
       const person = findStaff(name);
       if (!person) return;
+      if (excludedInFebruary(parseYmd(key), person.name, latestState.january.names)) {
+        setStatus(`${person.name}님은 1월 우선 설정으로 2월 근무에서 제외됩니다.`, true);
+        return;
+      }
       const people = latestState.assignments.get(key) || [];
       if (Number.isInteger(replaceIndex)) {
         if (isUnavailableForSlot(latestState.unavailableByDay, key, person.name, slotKeyForIndex(replaceIndex, latestState.teachersPerDay))) {
@@ -2467,7 +2497,7 @@
           </div>
           <div class="roster-tools">
             <input id="staffSearch" class="search-input" type="text" value="${escapeAttr(latestState.filter)}" placeholder="이름, 직위, 교과 검색">
-            ${latestState.january.year ? `<p class="hint">1월 우선 <strong id="janCount">${latestState.january.names.size}</strong>명 · 여러 명을 체크한 뒤 ‘순번 생성’을 누르세요. 이전 방학 미근무자가 먼저입니다.</p>` : ""}
+            ${latestState.january.year ? `<p class="hint">1월 우선 <strong id="janCount">${latestState.january.names.size}</strong>명 · 체크한 교사는 매 순환마다 2월 근무에서 제외됩니다. 체크 후 순번을 생성하세요.</p>` : ""}
             <p class="hint">이름을 날짜 칸으로 드래그해 배정하세요.</p>
           </div>
           <div id="staffList" class="staff-list">${renderRoster(latestState.staff, latestState.filter, rosterCounts, latestState.semesterExcludedNames, latestState.vacationType, latestState.january)}</div>
@@ -2907,6 +2937,7 @@
         for (const [index, person] of (assignments.get(key) || []).entries()) {
           const name = personName(person);
           if (!name) continue;
+          if (excludedInFebruary(parseYmd(key), name, latestState.january.names)) return `${name}님은 1월 우선 설정으로 2월 근무에서 제외됩니다.`;
           if (isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(index, latestState.teachersPerDay))) return `${name}은 ${key} 근무 제외 대상입니다.`;
           if (!isAdmin(person) && seen.has(name)) return `${name}이 같은 날짜에 중복 배치됩니다.`;
           if (!isAdmin(person)) seen.add(name);
@@ -2992,7 +3023,7 @@
       for (const [key, people] of assignments) {
         if (parseYmd(key).getMonth() === 0) people.forEach(person => pending.delete(personName(person)));
       }
-      const janNote = latestState.january.names.size
+      const janNote = latestState.january.hasJanuary && latestState.january.names.size
         ? `\n1월 우선 ${latestState.january.names.size}명 중 ${latestState.january.names.size - pending.size}명 1월 배정${pending.size ? "\n1월 미배정 · " + [...pending].join(", ") : ""}` : "";
       latestState.assignments = assignments;
       latestState.teachersPerDay = teachersPerDay;
@@ -3193,6 +3224,15 @@
         else january.names.delete(name);
         saveJanuarySettings(january);
         $("janCount").textContent = january.names.size;
+        if (event.target.checked) {
+          const message = removeFebruaryConflicts(latestState);
+          if (message) {
+            const scroll = $("staffList").scrollTop;
+            refreshInteractiveOutput();
+            $("staffList").scrollTop = scroll;
+            setStatus(message);
+          }
+        }
       });
       const search = $("staffSearch");
       if (search) {
@@ -3587,6 +3627,7 @@
           periods
         });
         latestState.splitExclusions = splitExclusions;
+        const conflictNote = removeFebruaryConflicts(latestState);
         configureExportRange(latestState);
         selectedStaffName = "";
         refreshInteractiveOutput();
@@ -3599,7 +3640,7 @@
         $("downloadSummaryXlsBtn").disabled = false;
         $("downloadBtn").disabled = false;
         $("printBtn").disabled = false;
-        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)${excludedNonTeachers.length ? `\n교사가 아닌 직원 ${excludedNonTeachers.length}명 제외(${excludedNonTeachers.map((person) => person.role).join(", ")})` : ""}\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n${startText}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
+        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료${conflictNote ? "\n" + conflictNote : ""}\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)${excludedNonTeachers.length ? `\n교사가 아닌 직원 ${excludedNonTeachers.length}명 제외(${excludedNonTeachers.map((person) => person.role).join(", ")})` : ""}\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n${startText}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
       } catch (error) {
         console.error(error);
         setStatus(error.message || String(error), true);
