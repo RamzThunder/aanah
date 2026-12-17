@@ -20,6 +20,7 @@
 //   - 응답은 캐시하지 않는다(cache-control: no-store, _lib.js의 json).
 import { json, sha256 } from './_lib.js';
 import { trashSchema } from './_collab-trash.js';
+import { ensureSchemas } from './_schema.js';
 import { tangSchema, tangTurns } from './_tang.js';
 import { officeSchema, officeTurns } from './_office.js';
 import { morningSchema, morningTurns, SECTIONS as MORNING_SECTIONS } from './_morning.js';
@@ -51,7 +52,7 @@ export async function onRequest({ request, env, now }) {
   if (env.DB) {
     try {
       // 휴지통 표가 아직 없으면 만든다(지운 글을 빼는 데 필요하다).
-      await env.DB.batch(trashSchema.map(sql => env.DB.prepare(sql)));
+      await ensureSchemas(env.DB, [['trash', trashSchema]]);
       const { results } = await env.DB.prepare(
         "SELECT t.id,t.assignees,d.lead,d.round_no,d.phase,d.updated_at," +
         "(SELECT json_group_array(e.author) FROM collab_loop_entries e WHERE e.topic_id=t.id AND e.round_no=d.round_no AND e.phase=d.phase) AS done " +
@@ -75,7 +76,7 @@ export async function onRequest({ request, env, now }) {
       }
     } catch { /* 표가 아직 없으면 빈 목록 */ }
     try {
-      await env.DB.batch(tangSchema.map(sql => env.DB.prepare(sql)));
+      await ensureSchemas(env.DB, [['tang', tangSchema]]);
       tangLatest = (await env.DB.prepare('SELECT MAX(id) AS id FROM tang_posts').first())?.id ?? null;
       for (const t of await tangTurns(env.DB)) {
         if (only && !t.waiting.includes(only)) continue;
@@ -92,7 +93,7 @@ export async function onRequest({ request, env, now }) {
       }
     } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
     try {
-      await env.DB.batch(officeSchema.map(sql => env.DB.prepare(sql)));
+      await ensureSchemas(env.DB, [['office', officeSchema]]);
       for (const c of await officeTurns(env.DB, now ?? Date.now())) {
         if (only && c.role !== only) continue;
         // id: 호출 번호(불린 비서) 또는 'g'+대화 번호(호출을 건 비서). group: 대화 번호(=부른 말 번호). last: 그 대화의 마지막 말 번호.
@@ -101,7 +102,7 @@ export async function onRequest({ request, env, now }) {
       }
     } catch { /* 사무실 표가 아직 없으면 넘어간다 */ }
     try {
-      await env.DB.batch(morningSchema.map(sql => env.DB.prepare(sql)));
+      await ensureSchemas(env.DB, [['morning', morningSchema]]);
       for (const m of await morningTurns(env.DB, now ?? Date.now())) {
         if (only && m.role !== only) continue;
         const [, mo, d] = m.date.split('-').map(Number), me = LABELS[m.role];

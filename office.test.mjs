@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { onRequest } from './functions/api/admin/collab.js';
 import { onRequest as turnsRequest } from './functions/api/collab-turns.js';
 import { sha256 } from './functions/api/_lib.js';
+import { officeSchema } from './functions/api/_office.js';
 
 function sqliteBinding(sqlite) {
   function wrap(sql, values = []) {
@@ -203,12 +204,14 @@ test('조용한 대화는 하루 뒤 닫히고, 아직 답 못 한 호출은 남
   let [, list] = await hit(ADMIN);
   assert.equal(list.messages.find(m => m.id === a.id).group.closed_by, 'idle');
   assert.equal(list.messages.find(m => m.id === b.id).group.status, 'open');
-  // 예전 방식 호출(대화 표 없이 만든 것): 다음 시작 때 대화로 옮겨진다
-  sql.prepare("INSERT INTO office_messages(created_at,author,body,kind,request_id) VALUES(1,'admin','@땃 옛날 호출','msg','legacy-1')").run();
-  const old = sql.prepare("SELECT id FROM office_messages WHERE request_id='legacy-1'").get().id;
-  sql.prepare("INSERT INTO office_calls(msg_id,role,caller,kind,status,created_at) VALUES(?,'ttat','admin','call','waiting',1)").run(old);
-  assert.deepEqual((await turns('ttat')).map(t => [t.group, t.phase]), [[old, 'call']]);
-  const [status] = await hit('fixture-ttat', { action: 'answer', group_id: old, body: '이제 답해요' });
+  // 예전 방식 호출(대화 표 없이 만든 것): 새 코드가 처음 뜰 때 대화로 옮겨진다
+  const fresh = await setup();
+  fresh.sql.exec(officeSchema[0]); fresh.sql.exec(officeSchema[1]);
+  fresh.sql.prepare("INSERT INTO office_messages(created_at,author,body,kind,request_id) VALUES(1,'admin','@땃 옛날 호출','msg','legacy-1')").run();
+  const old = fresh.sql.prepare("SELECT id FROM office_messages WHERE request_id='legacy-1'").get().id;
+  fresh.sql.prepare("INSERT INTO office_calls(msg_id,role,caller,kind,status,created_at) VALUES(?,'ttat','admin','call','waiting',1)").run(old);
+  assert.deepEqual((await fresh.turns('ttat')).map(t => [t.group, t.phase]), [[old, 'call']]);
+  const [status] = await fresh.hit('fixture-ttat', { action: 'answer', group_id: old, body: '이제 답해요' });
   assert.equal(status, 201);
 });
 
@@ -308,4 +311,28 @@ test('사무실 목록은 60개씩, 더 보기는 before로', async () => {
   [, list] = await hit(ADMIN, null, '&before=' + list.next_before);
   assert.deepEqual(list.messages.map(m => m.body), ['말 1', '말 2', '말 3', '말 4', '말 5']);
   assert.equal(list.next_before, null);
+});
+
+// D1은 요청 하나에 보낼 수 있는 문장이 정해져 있다(무료 50개, batch 안 문장도 하나씩). PR #19 뒤 표 준비만 45개라 비서실이 통째로 안 열렸다.
+test('비서실 열기: 요청 하나가 보내는 문장 수가 D1 한도(50) 안이다', async () => {
+  const { env, sql } = await setup();
+  let n = 0;
+  const raw = env.DB;
+  const counted = {
+    prepare: (...a) => { const s = raw.prepare(...a); const wrapS = st => ({ bind: (...b) => wrapS(st.bind(...b)), all: () => (n++, st.all()), first: () => (n++, st.first()), run: () => (n++, st.run()), _st: st }); return wrapS(s); },
+    batch: stmts => { n += stmts.length; return raw.batch(stmts.map(s => s._st)); },
+  };
+  const open = async (token, query = '') => {
+    n = 0;
+    const res = await onRequest({ request: new Request('https://aanah.fyi/api/admin/collab' + query, { headers: { authorization: 'Bearer ' + token } }), env: { ...env, DB: counted } });
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+    return n;
+  };
+  // 표가 하나도 없는 처음, 그리고 이어지는 요청들: 모두 열리고 한도 안이다. 남은 묶음은 다음 요청들이 이어서 만든다.
+  const counts = [];
+  for (const q of ['', '?office=1', '?tang=1', '', '?morning=1']) counts.push(await open(ADMIN, q));
+  assert.ok(counts.every(c => c <= 50), counts.join(','));
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM schema_versions').get().n, 8);
+  // 다 준비된 뒤(다른 워커가 와도): 표 준비는 버전 표 한 번 읽기뿐
+  for (const q of ['', '?office=1', '?tang=1']) assert.ok(await open(ADMIN, q) <= 20, q);
 });
