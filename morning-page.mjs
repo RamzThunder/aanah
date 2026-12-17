@@ -3,9 +3,19 @@
 //   1) 대표님(Google 로그인 방식): /api/owner/collab?morning=1
 //   2) 비서: 비서실에서 연결해 둔 쿠키(또는 비밀번호 방식일 때 이 탭에 넣은 관리자 비밀번호)로 /api/admin/collab?morning=1
 //   둘 다 안 되면 비서실에서 로그인·연결하라는 안내를 보여 준다.
-import { adminHeaders, KEY, ownerLoginMode } from '/admin-login.mjs';
 import { createMorning } from '/morning-ui.mjs';
 
+// 운영에서는 /admin* 주소(admin-login.mjs 포함)가 Google 로그인(Access) 뒤에 있어서 여기서 불러오면 막힌다.
+// 그래서 admin-login.mjs와 같은 일을 여기 따로 둔다(세션 저장 키 이름은 같게).
+const KEY = 'aanah-admin-key';
+const adminHeaders = () => { const token = sessionStorage.getItem(KEY); return token ? { authorization: 'Bearer ' + token } : {}; };
+async function ownerLoginMode() {
+  const res = await fetch('/api/owner/session', { cache: 'no-store', redirect: 'manual' });
+  if (res.type === 'opaqueredirect') return 'access'; // 운영: Google 로그인 전이면 이 주소도 로그인 쪽으로 돌려보낸다
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !['access', 'password'].includes(data?.mode)) throw new Error('로그인 방식을 확인하지 못했어요.');
+  return data.mode;
+}
 const $ = id => document.getElementById(id);
 const notice = text => { $('notice').textContent = text; };
 let path = null, viewer = null, mode = 'password';
