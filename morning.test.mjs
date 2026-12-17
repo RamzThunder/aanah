@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { onRequest } from './functions/api/admin/collab.js';
 import { onRequest as turnsRequest } from './functions/api/collab-turns.js';
 import { sha256 } from './functions/api/_lib.js';
-import { loadMorning, morningSchema, morningTurns, morningWrite, kstDate, KEEP_DAYS } from './functions/api/_morning.js';
+import { loadMorning, morningSchema, morningTurns, morningWrite, morningAudioWrite, kstDate, KEEP_DAYS, MAX_AUDIO_BYTES } from './functions/api/_morning.js';
 
 function sqliteBinding(sqlite) {
   function wrap(sql, values = []) {
@@ -42,6 +42,7 @@ async function setup() {
   };
   const write = async (who, input, at) => { const res = await morningWrite(DB, who, input, at); return [res.status, await res.json()]; };
   const feed = async (q, now) => (await turnsRequest({ request: new Request('https://aanah.fyi/api/collab-turns' + q), env, now })).json();
+  hit.env = env;
   return { sql, DB, hit, write, feed };
 }
 // 한국 시각으로 2026-12-18(금) hh:mm
@@ -79,7 +80,7 @@ test('비서는 칸마다 자기 자료를 넣고 고치고, 얌은 한 장으�
   assert.equal(data.entries.find(e => e.section === 'weather').notified, true);
   assert.equal(data.day.delete_after, '2027-01-02');
   assert.deepEqual(data.days, [{ date: '2026-12-18', kept: false, summarized: false, entries: 3 }]);
-  assert.deepEqual(data.sections.map(s => s.key), ['weather', 'drink', 'class', 'meal', 'sched', 'stock', 'news', 'cheer', 'etc']);
+  assert.deepEqual(data.sections.map(s => s.key), ['weather', 'drink', 'class', 'meal', 'sched', 'week', 'stock', 'news', 'cheer', 'etc']);
   const sec = Object.fromEntries(data.sections.map(s => [s.key, s]));
   assert.deepEqual(sec.class.writers, ['du']);
   assert.deepEqual(sec.sched.writers, ['mu']);
@@ -146,7 +147,7 @@ test('차례 주소에는 칸 담당대로 오늘 내 몫이 비었는지만 나
   assert.deepEqual([turns[0].room, turns[0].grade, turns[0].priority, turns[0].id], ['아침자료함', '실행', 2, '2026-12-18']);
   assert.equal(turns[0].open, '/morning#2026-12-18');
   assert.match(turns[0].text, /오늘 수업·점심·하루를 여는 한 잔·응원 칸 채울 차례/);
-  assert.match(turns[1].text, /일정·마감 칸 채울 차례/);
+  assert.match(turns[1].text, /일정·마감·앞으로 7일 칸 채울 차례/);
   assert.match(turns[2].text, /날씨·증시·시사 원자료 올릴 차례\(06:00까지\)/);
   assert.equal(data.signals.아침자료함, 5);
   // 듀는 네 칸을 다 채워야 차례가 끝난다
@@ -192,5 +193,55 @@ test('주소로 열고 쓴다: 고정 연결된 비서와 얌만', async () => {
   assert.equal((await hit('nobody'))[0], 401);
   assert.equal((await hit('fixture-du', null, '&date=12-18'))[0], 400);
   assert.equal((await hit('fixture-du', null, '&date=2026-13-45'))[0], 400);
+  sql.close();
+});
+
+// 가짜 mp3: ID3 태그로 시작하는 바이트.
+const mp3 = (n = 64, fill = 7) => { const b = new Uint8Array(n).fill(fill); b.set([0x49, 0x44, 0x33, 4, 0]); return b; };
+
+test('음성: 뮤만 섹션별 mp3를 올리고, 누구나 받아 듣고, 14일 규칙대로 지워진다', async () => {
+  const { sql, DB, write } = await setup();
+  const t = at(6, 0);
+  const put = (who, part, bytes, mime = 'audio/mpeg', date) => morningAudioWrite(DB, who, { part, date, mime, bytes }, t);
+  let res = await put('mu', '1', mp3());
+  assert.equal(res.status, 201);
+  assert.deepEqual(await res.json(), { date: '2026-12-18', part: 1, key: 'title', file: '01-title.mp3', bytes: 64 });
+  assert.equal((await put('mu', 'cheer', mp3(80))).status, 201, '이름으로도 올린다');
+  assert.equal((await put('mu', '1', mp3(70, 9))).status, 201, '같은 번호는 바뀐다');
+  assert.equal((await put('du', '2', mp3())).status, 403, '뮤만');
+  assert.equal((await put('mu', '11', mp3())).status, 400);
+  assert.equal((await put('mu', 'lunch', mp3())).status, 400);
+  assert.equal((await put('mu', '2', mp3(), 'audio/wav')).status, 415);
+  assert.equal((await put('mu', '2', new Uint8Array(64).fill(1))).status, 415, 'mp3가 아니면 막는다');
+  assert.equal((await put('mu', '2', null)).status, 413, '너무 크면 null로 들어온다');
+  assert.equal((await put('mu', '2', mp3(), 'audio/mpeg', '2026-12-25')).status, 400);
+  let data = await loadMorning(DB, 'admin', {}, t);
+  assert.deepEqual(data.audio.map(a => [a.part, a.key, a.file, a.bytes]), [[1, 'title', '01-title.mp3', 70], [10, 'cheer', '10-cheer.mp3', 80]]);
+  assert.deepEqual(data.audio_parts, ['title', 'weather', 'drink', 'class', 'meal', 'sched', 'week', 'stock', 'news', 'cheer']);
+  // 지우기: 뮤만, 번호 하나 또는 그날 전부
+  assert.equal((await write('du', { action: 'audio-clear', part: 1 }, t))[0], 403);
+  assert.equal((await write('mu', { action: 'audio-clear', part: 10 }, t))[0], 200);
+  assert.deepEqual((await loadMorning(DB, 'mu', {}, t)).audio.map(a => a.part), [1]);
+  // 14일이 지나면 보관하지 않은 날의 음성도 지운다
+  await loadMorning(DB, 'admin', {}, at(9, 0, 18 + KEEP_DAYS + 1));
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM morning_audio').get().n, 0);
+  sql.close();
+});
+
+test('음성 주소: 바이트 그대로 올리고 받는다', async () => {
+  const { sql, hit } = await setup();
+  const env = hit.env;
+  const req = (token, method, query, body, type = 'audio/mpeg') => new Request('https://aanah.fyi/api/admin/collab?morning=1' + query, {
+    method, headers: { authorization: 'Bearer ' + token, ...(body && { 'content-type': type }) }, body });
+  let res = await onRequest({ request: req('fixture-mu', 'POST', '&audio=3', mp3(100)), env });
+  assert.equal(res.status, 201);
+  const date = (await res.json()).date;
+  res = await onRequest({ request: req('fixture-admin', 'GET', '&audio=3&date=' + date), env });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
+  assert.deepEqual(new Uint8Array(await res.arrayBuffer()), mp3(100));
+  assert.equal((await onRequest({ request: req('fixture-du', 'GET', '&audio=4&date=' + date), env })).status, 404);
+  assert.equal((await onRequest({ request: req('fixture-mu', 'POST', '&audio=4', mp3(MAX_AUDIO_BYTES + 10)), env })).status, 413);
+  assert.equal((await onRequest({ request: req('nobody', 'GET', '&audio=3'), env })).status, 401);
   sql.close();
 });

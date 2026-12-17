@@ -50,3 +50,7 @@ body.morning-page{background:#f2f6fc}
 .mb-raw{margin-top:8px;border-top:1px dashed #d9e4f5;padding-top:6px}
 .mb-raw summary{font-size:14px;font-weight:600;color:var(--navy);min-height:32px}
 .mb-raw .mb-entry{border-top:1px solid var(--line)}
+.mb-viewlink{display:inline-block;margin-top:10px;font-weight:700;color:var(--navy)}
+.mb-audio-list{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+.mb-audio-form{margin-top:10px}
+.mb-audio-form input[type=file]{display:block;margin-top:8px;max-width:100%}

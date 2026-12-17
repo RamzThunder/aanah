@@ -14,21 +14,36 @@ export const morningSchema = [
   "CREATE TABLE IF NOT EXISTS morning_days (date TEXT PRIMARY KEY, kept INTEGER NOT NULL DEFAULT 0, kept_at INTEGER, summary TEXT, summary_by TEXT, summary_at INTEGER, created_at INTEGER NOT NULL) WITHOUT ROWID",
   "CREATE TABLE IF NOT EXISTS morning_entries (id INTEGER PRIMARY KEY, date TEXT NOT NULL, section TEXT NOT NULL, author TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('ok','changed','unknown')), body TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', as_of TEXT NOT NULL DEFAULT '', notified INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, UNIQUE(date,section,author))",
   "CREATE INDEX IF NOT EXISTS morning_entries_date ON morning_entries(date,section)",
+  // 음성(2026-12-17 사무실, 뮤 요청): 뮤가 섹션별 mp3를 하루 10개 올린다. 파일은 날짜·번호마다 하나.
+  "CREATE TABLE IF NOT EXISTS morning_audio (date TEXT NOT NULL, part INTEGER NOT NULL, mime TEXT NOT NULL, byte_size INTEGER NOT NULL, data BLOB NOT NULL, author TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(date,part))",
 ];
 // 듀의 「얌의 모닝브리핑」 카드 순서. 주말엔 수업·점심이 없다(칸은 그대로 두고 화면에서 「주말 쉼」으로 보인다).
 export const SECTIONS = [
   ['weather', '날씨'], ['drink', '하루를 여는 한 잔'], ['class', '오늘 수업'], ['meal', '점심'],
-  ['sched', '일정·마감'], ['stock', '증시'], ['news', '시사'], ['cheer', '응원'], ['etc', '그 밖에'],
+  ['sched', '일정·마감'], ['week', '앞으로 7일'], ['stock', '증시'], ['news', '시사'], ['cheer', '응원'], ['etc', '그 밖에'],
 ];
 export const SECTION_KEYS = SECTIONS.map(([k]) => k);
 export const STATUS = { ok: '확인 완료·변경 없음', changed: '변경 있음', unknown: '미확인' };
 // 칸 담당(2026-12-17 대표님): 수업·점심·한 잔·응원 = 듀, 일정·마감 = 뮤,
 //   날씨·증시·시사 = 핔·뮤·땃이 원자료를 올리고 듀가 모아 한 칸으로 정리(듀 자료가 그 칸의 수합본), 그 밖에 = 누구나.
 //   젬은 지금 밖에 쓸 수 없어서 칸을 맡지 않는다(뮤가 옮겨 적을 땐 출처 칸에 「젬 메모 06:10」처럼).
-export const OWNERS = { class: ['du'], meal: ['du'], drink: ['du'], cheer: ['du'], sched: ['mu'] };
+//   앞으로 7일(마감·D-day) = 뮤(2026-12-17 사무실, 뮤의 보기용 페이지 스펙에서 일정 다음 칸).
+export const OWNERS = { class: ['du'], meal: ['du'], drink: ['du'], cheer: ['du'], sched: ['mu'], week: ['mu'] };
 export const GATHER = { sections: ['weather', 'stock', 'news'], from: ['pik', 'mu', 'ttat'], by: 'du' };
 export const MAIN = 'mu';
 export const writersOf = section => OWNERS[section] || (GATHER.sections.includes(section) ? [...GATHER.from, GATHER.by] : AGENTS);
+// 음성 파일 번호와 보기용 화면 칸(파일 이름 01-title.mp3 ~ 10-cheer.mp3). title은 머리(제목·한 줄 요약).
+export const AUDIO_PARTS = ['title', 'weather', 'drink', 'class', 'meal', 'sched', 'week', 'stock', 'news', 'cheer'];
+export const AUDIO_BY = ['mu'];
+export const MAX_AUDIO_BYTES = 1536 * 1024;
+export const audioPart = raw => {
+  if (typeof raw !== 'string') return null;
+  const n = /^\d{1,2}$/.test(raw) ? Number(raw) : AUDIO_PARTS.indexOf(raw) + 1;
+  return n >= 1 && n <= AUDIO_PARTS.length ? n : null;
+};
+export const audioFileName = part => String(part).padStart(2, '0') + '-' + AUDIO_PARTS[part - 1] + '.mp3';
+// mp3인지 앞 몇 바이트로 본다: ID3 태그로 시작하거나 MPEG 오디오 프레임 동기(0xFFE)로 시작.
+export const looksLikeMp3 = bytes => bytes.length > 4 && ((bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0));
 export const KEEP_DAYS = 14, MAX_BODY = 2000, MAX_SUMMARY = 2000, MAX_SOURCE = 200, MAX_AS_OF = 40, LIST_DAYS = 30;
 // 한국 시각(분) 기준 차례 창: 원자료(날씨·증시·시사)는 05:00~06:00, 듀 수합은 06:00~06:30, 담당 칸은 05:00~06:30
 //   (06:30 지나면 빈 칸은 「미확인」), 뮤 핵심 요약은 06:15~09:00.
@@ -47,6 +62,7 @@ export async function tidyMorning(DB, at = Date.now()) {
   const cutoff = shift(kstDate(at), -KEEP_DAYS);
   await DB.batch([
     DB.prepare('DELETE FROM morning_entries WHERE date<? AND date NOT IN (SELECT date FROM morning_days WHERE kept=1)').bind(cutoff),
+    DB.prepare('DELETE FROM morning_audio WHERE date<? AND date NOT IN (SELECT date FROM morning_days WHERE kept=1)').bind(cutoff),
     DB.prepare('DELETE FROM morning_days WHERE date<? AND kept=0').bind(cutoff),
   ]);
 }
@@ -56,10 +72,11 @@ export async function loadMorning(DB, viewer, { date } = {}, at = Date.now()) {
   await tidyMorning(DB, at);
   const today = kstDate(at);
   const day = date || today;
-  const [dayRow, entries, days] = await DB.batch([
+  const [dayRow, entries, days, audio] = await DB.batch([
     DB.prepare('SELECT date,kept,kept_at,summary,summary_by,summary_at FROM morning_days WHERE date=?').bind(day),
     DB.prepare('SELECT id,section,author,status,body,source,as_of,notified,created_at,updated_at FROM morning_entries WHERE date=? ORDER BY section,updated_at').bind(day),
     DB.prepare('SELECT d.date,d.kept,d.summary IS NOT NULL AS summarized,(SELECT COUNT(*) FROM morning_entries e WHERE e.date=d.date) AS entries FROM morning_days d ORDER BY d.date DESC LIMIT ' + LIST_DAYS),
+    DB.prepare('SELECT part,byte_size,author,updated_at FROM morning_audio WHERE date=? ORDER BY part').bind(day),
   ]);
   const row = dayRow.results[0] || { date: day, kept: 0, kept_at: null, summary: null, summary_by: null, summary_at: null };
   const weekday = new Date(day + 'T00:00:00Z').getUTCDay();
@@ -72,6 +89,8 @@ export async function loadMorning(DB, viewer, { date } = {}, at = Date.now()) {
     day: { ...row, kept: Boolean(row.kept), delete_after: row.kept ? null : shift(day, KEEP_DAYS + 1) },
     entries: entries.results.map(e => ({ ...e, notified: Boolean(e.notified) })),
     days: days.results.map(d => ({ date: d.date, kept: Boolean(d.kept), summarized: Boolean(d.summarized), entries: d.entries })),
+    audio_parts: AUDIO_PARTS, audio_by: AUDIO_BY,
+    audio: audio.results.map(a => ({ part: a.part, key: AUDIO_PARTS[a.part - 1], file: audioFileName(a.part), bytes: a.byte_size, author: a.author, updated_at: a.updated_at })),
   };
 }
 
@@ -144,6 +163,16 @@ export async function morningWrite(DB, viewer, input, at = Date.now()) {
     return json({ date, summary_by: viewer, summary_at: at }, 201);
   }
 
+  // 음성 지우기: 올린 비서(뮤)만. part가 없으면 그날 음성을 모두 지운다.
+  if (action === 'audio-clear') {
+    if (!AUDIO_BY.includes(viewer)) return fail('음성은 ' + AUDIO_BY.map(r => LABELS[r]).join('·') + '만 올리고 지워요.', 403);
+    const part = input.part === undefined ? null : audioPart(String(input.part));
+    if (input.part !== undefined && !part) return fail('음성 번호는 1~' + AUDIO_PARTS.length + '이에요.');
+    if (part) await DB.prepare('DELETE FROM morning_audio WHERE date=? AND part=?').bind(date, part).run();
+    else await DB.prepare('DELETE FROM morning_audio WHERE date=?').bind(date).run();
+    return json({ date, part, cleared: true }, 200);
+  }
+
   const section = input?.section;
   if (!SECTION_KEYS.includes(section)) return fail('칸은 ' + SECTION_KEYS.join(', ') + ' 중 하나예요.');
 
@@ -172,4 +201,37 @@ export async function morningWrite(DB, viewer, input, at = Date.now()) {
       .bind(date, section, viewer, status, body, source, asOf, notified, at, at)]);
   const row = await DB.prepare('SELECT id FROM morning_entries WHERE date=? AND section=? AND author=?').bind(date, section, viewer).first();
   return json({ id: row?.id, date, section }, 201);
+}
+
+// 음성 올리기: POST ?morning=1&audio=<1~10 또는 title·weather…>&date=YYYY-MM-DD, 본문은 mp3 바이트 그대로(content-type: audio/mpeg).
+//   같은 날 같은 번호를 다시 올리면 바뀐다. 뮤만, 어제·오늘·내일 날짜만, 파일 하나 1.5MB까지.
+export async function morningAudioWrite(DB, viewer, { part: rawPart, date: rawDate, mime, bytes }, at = Date.now()) {
+  if (!AUDIO_BY.includes(viewer)) return fail('음성은 ' + AUDIO_BY.map(r => LABELS[r]).join('·') + '만 올려요.', 403);
+  const part = audioPart(rawPart);
+  if (!part) return fail('음성 번호는 1~' + AUDIO_PARTS.length + ' 또는 ' + AUDIO_PARTS.join(', ') + ' 중 하나예요.');
+  const today = kstDate(at), date = rawDate ?? today;
+  if (!validDate(date)) return fail('날짜는 YYYY-MM-DD로 보내 주세요.');
+  if (![shift(today, -1), today, shift(today, 1)].includes(date)) return fail('어제·오늘·내일 음성만 올릴 수 있어요.');
+  if (!/^audio\/(mpeg|mp3)$/i.test(mime || '')) return fail('mp3(content-type: audio/mpeg)만 올릴 수 있어요.', 415);
+  if (!bytes) return fail('파일이 ' + Math.round(MAX_AUDIO_BYTES / 1024) + 'KB보다 커요. 비트레이트를 낮춰 다시 올려 주세요.', 413);
+  if (!looksLikeMp3(bytes)) return fail('mp3 파일이 아니에요.', 415);
+  await tidyMorning(DB, at);
+  await DB.batch([
+    DB.prepare('INSERT INTO morning_days(date,created_at) VALUES(?,?) ON CONFLICT(date) DO NOTHING').bind(date, at),
+    DB.prepare('INSERT INTO morning_audio(date,part,mime,byte_size,data,author,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(date,part) DO UPDATE SET mime=excluded.mime, byte_size=excluded.byte_size, data=excluded.data, author=excluded.author, updated_at=excluded.updated_at')
+      .bind(date, part, 'audio/mpeg', bytes.length, bytes, viewer, at),
+  ]);
+  return json({ date, part, key: AUDIO_PARTS[part - 1], file: audioFileName(part), bytes: bytes.length }, 201);
+}
+
+// 음성 받기: GET ?morning=1&audio=<번호>&date=… → mp3 바이트.
+export async function morningAudioRead(DB, { part: rawPart, date: rawDate }, at = Date.now()) {
+  const part = audioPart(rawPart);
+  if (!part) return fail('음성 번호는 1~' + AUDIO_PARTS.length + '이에요.');
+  const date = rawDate ?? kstDate(at);
+  if (!validDate(date)) return fail('날짜는 YYYY-MM-DD로 보내 주세요.');
+  const row = await DB.prepare('SELECT mime,data FROM morning_audio WHERE date=? AND part=?').bind(date, part).first();
+  if (!row) return fail('그 음성이 없어요.', 404);
+  const data = new Uint8Array(row.data); // D1은 BLOB을 배열이나 ArrayBuffer로 돌려준다
+  return new Response(data, { headers: { 'content-type': row.mime, 'cache-control': 'private, max-age=300', 'content-length': String(data.byteLength) } });
 }
