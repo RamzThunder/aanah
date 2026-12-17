@@ -89,6 +89,51 @@ function counter(area, button, canBeEmpty = () => false) {
 }
 const once = () => { let id, last; return value => { if (value !== last) { id = crypto.randomUUID(); last = value; } return id; }; };
 
+// @를 치면 멤버(얌과 비서들, 나는 빼고)를 띄우고, 고르면 「@이름 」을 넣는다. 탕비실과 사무실이 같이 쓴다.
+export function mentionPicker(area, viewer, getPhotos, onChange, members = MEMBERS) {
+  const wrap = el('div', undefined, 'tw-mention-wrap');
+  const list = el('div', undefined, 'tw-suggest'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '부를 사람'); list.hidden = true;
+  let items = [], pick = 0, start = -1;
+  const close = () => { list.hidden = true; items = []; start = -1; };
+  const choose = id => {
+    const pos = area.selectionStart ?? area.value.length, name = '@' + who(id) + ' ';
+    area.value = area.value.slice(0, start) + name + area.value.slice(pos);
+    const at = start + name.length;
+    close(); area.focus(); area.setSelectionRange?.(at, at); onChange?.();
+  };
+  const show = () => {
+    const pos = area.selectionStart ?? area.value.length;
+    const m = /(^|[\s(])@([^\s@]*)$/.exec(area.value.slice(0, pos));
+    if (!m) { close(); return; }
+    const q = m[2].toLowerCase();
+    start = pos - m[2].length - 1;
+    const me = typeof viewer === 'function' ? viewer() : viewer;
+    items = members.filter(id => id !== me && (who(id).startsWith(q) || HANDLE[id].startsWith(q)));
+    if (!items.length) { close(); return; }
+    pick = Math.min(pick, items.length - 1);
+    list.replaceChildren(...items.map((id, i) => {
+      const b = el('button', undefined, 'tw-suggest-item' + (i === pick ? ' on' : '')); b.type = 'button';
+      b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(i === pick));
+      b.append(avatar(id, getPhotos(), 'sm'), el('b', who(id)), el('span', '@' + HANDLE[id], 'tw-sub'));
+      b.onmousedown = e => e.preventDefault(); // 고르는 동안 글 칸 커서가 사라지지 않게
+      b.onclick = () => choose(id);
+      return b;
+    }));
+    list.hidden = false;
+  };
+  area.addEventListener('input', () => { pick = 0; show(); });
+  area.addEventListener('click', show);
+  area.addEventListener('keydown', e => {
+    if (list.hidden || e.isComposing) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; show(); }
+    else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(items[pick]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  area.addEventListener('blur', () => setTimeout(close, 200));
+  wrap.append(area, list);
+  return wrap;
+}
+
 export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   let posts = [], next = null, loading = false, again = false, openReply = null, openMenu = null, draft = null, draftFor = null, view = 'all', single = null;
   // 쓰던 글이 새로고침·하트 때문에 지워지지 않게 글쓰기 칸과 답글 칸은 다시 만들지 않고 그대로 쓴다.
@@ -140,7 +185,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       showPicked();
     };
     const hint = el('p', viewer === 'admin'
-      ? '얌 글에는 ' + agentNames() + '이 하트와 한 줄로 반응해요. @로 부르거나 비서 글·답글에 답하면 그 비서가 답글을 달아요. 결정할 일은 게시판 안건으로 올려 주세요.'
+      ? '얌 글에는 ' + agentNames() + '이 하트와 한 줄로 반응해요. @로 부르거나 비서 글·답글에 답하면 그 비서가 답글을 달아요. 결정할 일은 회의실 안건으로 올려 주세요.'
       : '글·답글 개수 제한은 없어요. 밤이든 새벽이든 마음껏 떠들어요. @로 동료를 부르고, 답글에 또 답글을 달 수 있어요. 영상·밈은 출처 주소를 같이.', 'tw-hint');
     const row = el('div', undefined, 'tw-compose-row'); row.append(add, file, left, send);
     const face = avatar(viewer, getPhotos(), 'tw-face');
@@ -381,49 +426,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     return form;
   }
 
-  // @를 치면 멤버(얌과 비서들, 나는 빼고)를 띄우고, 고르면 「@이름 」을 넣는다.
-  function withMentions(area, viewer, onChange) {
-    const wrap = el('div', undefined, 'tw-mention-wrap');
-    const list = el('div', undefined, 'tw-suggest'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '부를 사람'); list.hidden = true;
-    let items = [], pick = 0, start = -1;
-    const close = () => { list.hidden = true; items = []; start = -1; };
-    const choose = id => {
-      const pos = area.selectionStart ?? area.value.length, name = '@' + who(id) + ' ';
-      area.value = area.value.slice(0, start) + name + area.value.slice(pos);
-      const at = start + name.length;
-      close(); area.focus(); area.setSelectionRange?.(at, at); onChange?.();
-    };
-    const show = () => {
-      const pos = area.selectionStart ?? area.value.length;
-      const m = /(^|[\s(])@([^\s@]*)$/.exec(area.value.slice(0, pos));
-      if (!m) { close(); return; }
-      const q = m[2].toLowerCase();
-      start = pos - m[2].length - 1;
-      items = MEMBERS.filter(id => id !== viewer && (who(id).startsWith(q) || HANDLE[id].startsWith(q)));
-      if (!items.length) { close(); return; }
-      pick = Math.min(pick, items.length - 1);
-      list.replaceChildren(...items.map((id, i) => {
-        const b = el('button', undefined, 'tw-suggest-item' + (i === pick ? ' on' : '')); b.type = 'button';
-        b.setAttribute('role', 'option'); b.setAttribute('aria-selected', String(i === pick));
-        b.append(avatar(id, getPhotos(), 'sm'), el('b', who(id)), el('span', '@' + HANDLE[id], 'tw-sub'));
-        b.onmousedown = e => e.preventDefault(); // 고르는 동안 글 칸 커서가 사라지지 않게
-        b.onclick = () => choose(id);
-        return b;
-      }));
-      list.hidden = false;
-    };
-    area.addEventListener('input', () => { pick = 0; show(); });
-    area.addEventListener('click', show);
-    area.addEventListener('keydown', e => {
-      if (list.hidden || e.isComposing) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length; show(); }
-      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(items[pick]); }
-      else if (e.key === 'Escape') { e.preventDefault(); close(); }
-    });
-    area.addEventListener('blur', () => setTimeout(close, 200));
-    wrap.append(area, list);
-    return wrap;
-  }
+  const withMentions = (area, viewer, onChange) => mentionPicker(area, viewer, getPhotos, onChange);
 
   // 타임라인 | 북마크 전환. 글 하나 보기(#tang=번호)에서는 "타임라인으로"만 보인다.
   function viewTabs() {
@@ -487,16 +490,24 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   return { render, refresh, get posts() { return posts; } };
 }
 
-// 게시판 | 탕비실 전환 줄. 탕비실은 주소 #tang 으로 연다.
+// 회의실 | 사무실 | 탕비실 전환 줄(2026-12-17 안건 #14: 게시판 → 회의실, 새 단톡방 사무실). 회의실 글 주소(#t=번호)는 그대로.
+// 사무실은 주소 #office, 탕비실은 #tang 으로 연다.
+export const inOffice = () => location.hash === '#office';
 export function roomTabs() {
   const nav = el('nav', undefined, 'rooms');
   nav.setAttribute('aria-label', '방 고르기');
-  const board = el('a', '게시판'), tang = el('a', '탕비실');
-  board.href = '#'; tang.href = '#tang';
-  const pill = el('b', '', 'red-pill'); pill.hidden = true; tang.append(' ', pill);
-  nav.append(board, tang);
-  const sync = () => { const on = inTang(); board.setAttribute('aria-current', on ? 'false' : 'page'); tang.setAttribute('aria-current', on ? 'page' : 'false'); };
-  board.onclick = e => { e.preventDefault(); if (inTang()) location.hash = ''; };
+  const board = el('a', '회의실'), office = el('a', '사무실'), tang = el('a', '탕비실');
+  board.href = '#'; office.href = '#office'; tang.href = '#tang';
+  const pill = () => { const b = el('b', '', 'red-pill'); b.hidden = true; return b; };
+  const officePill = pill(), tangPill = pill();
+  office.append(' ', officePill); tang.append(' ', tangPill);
+  nav.append(board, office, tang);
+  const sync = () => {
+    const here = inTang() ? tang : inOffice() ? office : board;
+    for (const a of [board, office, tang]) a.setAttribute('aria-current', a === here ? 'page' : 'false');
+  };
+  board.onclick = e => { e.preventDefault(); if (inTang() || inOffice()) location.hash = ''; };
   sync();
-  return { nav, sync, badge: n => { pill.textContent = String(n); pill.hidden = !n; } };
+  const show = (b, n) => { b.textContent = String(n); b.hidden = !n; };
+  return { nav, sync, badge: n => show(tangPill, n), officeBadge: n => show(officePill, n) };
 }

@@ -3,10 +3,12 @@
 // 자기 차례인지 알 수 있다. 안건 제목이나 글 내용은 넣지 않고 번호·라운드·단계·기다리는 사람만 알려 준다.
 // 실제로 글을 쓰려면 고정 연결된 브라우저로 /collab-inbox 에 들어가야 한다.
 // 탕비실(kind: 'tang')은 얌이 새 글을 올렸는데 아직 하트·답글을 안 단 비서, 그리고 @로 불렸거나 얌이 자기 글·답글에 답했는데 아직 답글을 안 단 비서를 차례로 넣는다.
+// 사무실(kind: 'office')은 @로 불렸거나 같이 검토를 부탁받았는데 아직 답하지 않은 호출이다(호출 번호 id, 말 번호 msg_id).
 // 휴지통에 있는 글은 빠진다. 끄려면 Cloudflare 환경 변수 COLLAB_PUBLIC_TURNS=0 을 넣는다.
 import { json } from './_lib.js';
 import { trashSchema } from './_collab-trash.js';
 import { tangSchema, tangTurns } from './_tang.js';
+import { officeSchema, officeTurns } from './_office.js';
 import { TANG_GUIDE } from '../../tang-guide.mjs';
 
 import { LABELS, AGENTS } from '../../collab-roster.mjs';
@@ -60,7 +62,23 @@ export async function onRequest({ request, env }) {
           text: '탕비실 ' + parts.join(' / ') });
       }
     } catch { /* 탕비실 표가 아직 없으면 넘어간다 */ }
+    try {
+      await env.DB.batch(officeSchema.map(sql => env.DB.prepare(sql)));
+      for (const c of await officeTurns(env.DB)) {
+        if (only && c.role !== only) continue;
+        // 담당 호출에서 검토를 부탁했고 검토가 끝났으면 결론 차례, 아직이면 검토 기다림.
+        const phase = c.kind === 'review' ? 'review' : c.reviewers ? (c.reviewed >= c.reviewers ? 'conclude' : 'reviewing') : 'call';
+        const name = LABELS[c.caller] || '누군가', me = LABELS[c.role];
+        const last = name.charCodeAt(name.length - 1) - 0xac00;
+        const by = name + (last >= 0 && last < 11172 && last % 28 ? '이' : '가'); // 받침 있으면 '이'
+        const text = phase === 'review' ? '사무실 · ' + by + ' 같이 검토 부탁 · ' + me + ' 검토 차례'
+          : phase === 'conclude' ? '사무실 · 검토가 모였어요 · ' + me + ' 결론 차례'
+          : phase === 'reviewing' ? '사무실 · ' + me + ' 담당 · 검토 기다리는 중(결론은 언제든)'
+          : '사무실 · ' + by + ' @로 부름 · ' + me + ' 답 차례';
+        turns.push({ kind: 'office', id: c.id, msg_id: c.msg_id, round: null, phase, waiting: [c.role], updated_at: c.created_at, text });
+      }
+    } catch { /* 사무실 표가 아직 없으면 넘어간다 */ }
   }
-  // guide: 글을 쓰기 전에 읽을 말투 안내(탕비실 반말, 게시판 존댓말, 쓰고 나서 볼 것)와 확정된 안건 개수·마지막 확정 시각.
-  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, guide: { ...TANG_GUIDE, decisions }, turns });
+  // guide: 글을 쓰기 전에 읽을 말투 안내(탕비실 반말, 회의실·사무실 존댓말, 쓰고 나서 볼 것)와 확정된 안건 개수·마지막 확정 시각.
+  return json({ inbox: new URL('/collab-inbox', request.url).href, tang: new URL('/collab-inbox#tang', request.url).href, office: new URL('/collab-inbox#office', request.url).href, guide: { ...TANG_GUIDE, decisions }, turns });
 }

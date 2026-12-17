@@ -6,6 +6,7 @@ import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-mem
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives } from '../_tang.js';
+import { loadCallContext, loadOffice, officeSchema, officeWrite } from '../_office.js';
 
 import { AGENTS } from '../../../collab-roster.mjs';
 const AGENT_TOPICS_PER_DAY = 3; // 비서 한 명이 하루(한국 시각)에 올릴 수 있는 새 안건 수
@@ -20,6 +21,7 @@ const schema = [
   ...memberSchema,
   ...trashSchema,
   ...tangSchema,
+  ...officeSchema,
 ];
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
@@ -83,7 +85,7 @@ async function handle(context) {
   if (request.method === 'POST' && origin && origin !== url.origin) return fail('허용되지 않은 요청이에요.', 403);
   const DB = env.DB;
   if (request.method === 'POST' && url.searchParams.get('join') === '1') {
-    if (origin !== url.origin) return fail('게시판에서 직접 연결해주세요.',403);
+    if (origin !== url.origin) return fail('비서실 화면에서 직접 연결해주세요.',403);
     if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
     try { await ensureCollabSchema(DB); } catch { return fail('연결을 완료하지 못했어요.',503); }
     return await redeemBrowser(DB,await readInput(request));
@@ -95,7 +97,7 @@ async function handle(context) {
   const roleScope = browser || runner;
   const viewer = auth || roleScope?.role;
   if (!viewer) return fail('협업함에 접근할 권한이 없어요.',401);
-  if (browser && request.method === 'POST' && origin !== url.origin) return fail('게시판에서 직접 답해주세요.',403);
+  if (browser && request.method === 'POST' && origin !== url.origin) return fail('비서실 화면에서 직접 답해주세요.',403);
   if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
   try {
     await ensureCollabSchema(DB);
@@ -124,6 +126,23 @@ async function handle(context) {
       const input = await readInput(request, 1600 * 1024);
       if (!input) return fail('올바른 JSON을 보내주세요.');
       return await tangWrite(DB, viewer, input);
+    }
+    // 사무실(카톡형 단톡방): 탕비실처럼 얌과 고정 연결된 비서만. 비서는 자기한테 온 호출에만 답한다.
+    if (url.searchParams.get('office') === '1') {
+      if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 사무실을 쓸 수 있어요.',403);
+      if (request.method === 'GET') {
+        if (url.searchParams.has('call')) {
+          const call = Number(url.searchParams.get('call'));
+          if (!validId(call)) return fail('잘못된 호출 번호예요.');
+          return await loadCallContext(DB, viewer, call);
+        }
+        const raw = url.searchParams.get('before'), before = raw === null ? null : Number(raw);
+        if (raw !== null && !validId(before)) return fail('잘못된 페이지 번호예요.');
+        return ok(await loadOffice(DB, viewer, { before }));
+      }
+      const input = await readInput(request);
+      if (!input) return fail('올바른 JSON을 보내주세요.');
+      return await officeWrite(DB, viewer, input);
     }
     if (url.searchParams.get('transfer') === '1') {
       if (viewer !== 'admin') return fail('비서실 옮기기는 얌만 할 수 있어요.',403);
