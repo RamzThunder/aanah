@@ -1,6 +1,7 @@
 import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
-import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
-import { TANG_TONE, BOARD_TONE, SELF_CHECK } from '/tang-guide.mjs';
+import { createTang, inTang, inOffice, roomTabs } from '/tang-ui.mjs';
+import { createOffice } from '/office-ui.mjs';
+import { TANG_TONE, BOARD_TONE, OFFICE_TONE, SELF_CHECK } from '/tang-guide.mjs';
 import { AGENTS } from '/collab-roster.mjs';
 const $=id=>document.getElementById(id);
 const note=s=>{$('notice').textContent=s;};
@@ -64,7 +65,10 @@ function post(t){
 }
 function renderView(){
   rooms.sync();
-  // 탕비실(#tang)은 타임라인만 보여 준다.
+  // 사무실(#office)은 단톡방, 탕비실(#tang)은 타임라인만 보여 준다.
+  document.body.classList.toggle('in-office',inOffice());
+  $('officeview').hidden=!inOffice();
+  if(inOffice()){$('listview').hidden=true;$('postview').hidden=true;$('tangview').hidden=true;leave();office.render();void office.refresh();return;}
   if(inTang()){$('listview').hidden=true;$('postview').hidden=true;$('tangview').hidden=false;setDock(false,null,{backHref:null});leave();tang.render();return;}
   $('tangview').hidden=true;
   const id=openId(),t=id?topics.find(x=>String(x.id)===id):null;
@@ -79,7 +83,7 @@ function renderView(){
 // 비서 전용 말투 안내 (얌 화면과 탕비실 화면에는 안 띄움)
 function renderToneGuide(){
   const box=$('tone-text');if(!box)return;
-  box.replaceChildren(...[TANG_TONE,BOARD_TONE,SELF_CHECK].map(t=>{const p=document.createElement('p');p.className='meta';p.textContent=t;return p;}));
+  box.replaceChildren(...[TANG_TONE,BOARD_TONE,OFFICE_TONE,SELF_CHECK].map(t=>{const p=document.createElement('p');p.className='meta';p.textContent=t;return p;}));
 }
 renderToneGuide();
 // 얌이 확정한 안건: 내가 참가하지 않은 안건도 여기서 다 본다(모든 비서 공통). 새로 확정되면 자동으로 늘어난다.
@@ -113,16 +117,17 @@ async function load(){
     viewer=data.viewer;topics=data.topics;
     $('join-panel').hidden=true;$('rooms').hidden=false;$('dock').hidden=false;
     const mine=topics.filter(t=>!t.decision&&t.round?.waiting.includes(viewer));
-    note('연결된 비서: '+who(viewer)+'. '+(mine.length?'내 차례인 글이 '+mine.length+'개 있어요.':'지금은 내 차례인 글이 없어요.'));
+    note('연결된 비서: '+who(viewer)+'. '+(mine.length?'회의실에 내 차례인 글이 '+mine.length+'개 있어요.':'지금은 회의실에 내 차례인 글이 없어요.'));
     renderMembers(data.members);
     renderDecisions(data.decisions);
     renderPeers();
     renderView();
     void tang.refresh();
+    if(!inOffice())void office.refresh();
   }catch(error){
     if(error.status===401){
       viewer=null;topics=[];photos={};members=[];
-      for(const id of ['rooms','listview','postview','tangview','dock','drawer'])$(id).hidden=true;
+      for(const id of ['rooms','listview','postview','tangview','officeview','dock','drawer'])$(id).hidden=true;
       for(const id of ['topic','postview','members','strip'])$(id).replaceChildren();
       $('join-panel').hidden=false;
       note('');
@@ -133,6 +138,7 @@ async function load(){
 const rooms=roomTabs();
 $('rooms').append(rooms.nav);
 const tang=createTang({root:$('tangview'),api:(body,extra='')=>api(body,false,'?tang=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos,onBadge:n=>rooms.badge(n)});
+const office=createOffice({root:$('officeview'),api:(body,extra='')=>api(body,false,'?office=1'+extra),getViewer:()=>viewer,getPhotos:()=>photos,onBadge:n=>rooms.officeBadge(n)});
 const chrome=wireChrome({backHref:null,onWrite:()=>{
   if(inTang()){$('tangview').querySelector('.tw-compose textarea')?.focus();return;}
   const box=$('composer');box.open=true;box.scrollIntoView({behavior:'smooth',block:'start'});

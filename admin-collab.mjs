@@ -1,5 +1,6 @@
 import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
-import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
+import { createTang, inTang, inOffice, roomTabs } from '/tang-ui.mjs';
+import { createOffice } from '/office-ui.mjs';
 import { adminHeaders, ownerLoginMode } from '/admin-login.mjs';
 import { AGENTS, LABELS } from '/collab-roster.mjs';
 const book = seenBook('admin');
@@ -360,7 +361,13 @@ function post(topic) {
 // 목록 화면과 글 화면 중 지금 주소(#t=번호)에 맞는 쪽을 그린다.
 function renderView() {
   rooms.sync();
-  // 탕비실(#tang)은 게시판 목록·글 화면 대신 타임라인을 보여 준다.
+  // 사무실(#office)은 단톡방, 탕비실(#tang)은 타임라인을 회의실 목록·글 화면 대신 보여 준다.
+  document.body.classList.toggle('in-office', inOffice());
+  $('officeview').hidden = !inOffice();
+  if (inOffice()) {
+    $('listview').hidden = true; $('postview').hidden = true; $('tangview').hidden = true;
+    leave(); office.render(); void office.refresh(); return;
+  }
   if (inTang()) {
     $('listview').hidden = true; $('postview').hidden = true; $('tangview').hidden = false;
     setDock(false, null, { backHref: '/admin' }); leave(); tang.render(); return;
@@ -414,6 +421,7 @@ $('login').addEventListener('submit', e => {
 const rooms = roomTabs();
 $('rooms').append(rooms.nav);
 const tang = createTang({ root: $('tangview'), api: (body, extra = '') => api(body, '?tang=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
+const office = createOffice({ root: $('officeview'), api: (body, extra = '') => api(body, '?office=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
 const chrome = wireChrome({ backHref: '/admin', onWrite: () => {
   if (inTang()) { $('tangview').querySelector('.tw-compose textarea')?.focus(); return; }
   const box = $('composer'); box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'start' });
