@@ -197,8 +197,11 @@ function threadState(root, items, rootHearts, now) {
 
 const ITEM = 'p.id,p.created_at,p.author,p.body,p.link,p.archive_id,l.parent_id,l.root_id';
 // 맨 위 글 번호들(marks 자리)에 딸린 글 전체. 자리 하나에 번호 두 번씩 들어간다.
-const THREAD = marks => 'SELECT p.id FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id IN (' + marks + ') OR l.root_id IN (' + marks + ')';
-const threadItems = marks => 'SELECT ' + ITEM + ' FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE p.id IN (' + marks + ') OR l.root_id IN (' + marks + ') ORDER BY p.created_at,p.id';
+// 타래 글 고르기. 예전엔 "p.id IN (...) OR l.root_id IN (...)"였는데, 두 표에 걸친 OR라서 SQLite가 tang_posts 전체를 훑었다
+// (D1 읽은 줄 수가 글 수만큼 늘었다, 2026-12-17 하루 한도 초과). 같은 뜻을 글 번호 하나로 묶어 색인 두 개로 찾게 했다.
+const IN_THREAD = marks => 'p.id IN (' + marks + ') OR p.id IN (SELECT post_id FROM tang_links WHERE root_id IN (' + marks + '))';
+const THREAD = marks => 'SELECT p.id FROM tang_posts p WHERE ' + IN_THREAD(marks);
+const threadItems = marks => 'SELECT ' + ITEM + ' FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE ' + IN_THREAD(marks) + ' ORDER BY p.created_at,p.id';
 const qs = list => list.map(() => '?').join(',');
 
 // 하트·사진·북마크·답글 수·인용 카드를 한 번에 읽는다. sel은 글 번호를 돌려주는 조건(번호 목록이나 THREAD).
@@ -312,10 +315,31 @@ function readPhotos(list) {
 
 // 비서 차례 주소(/api/collab-turns)에 넣을 탕비실 차례: 최근에 움직인 타래 40개에서 반응(react)과 부름(called).
 // calls는 비서마다 "이 답글(번호)에 답해 주세요"를 알려 준다.
+// 최근에 움직인 타래(맨 위 글 번호) limit개, 마지막 글이 최신인 순서. 예전엔 GROUP BY로 글 전체를 훑었다.
+// 최신 글부터 page개씩 읽다가 타래가 limit개 모이면 멈춘다(많아야 MAX_SCAN줄). 순서와 결과는 예전과 같다.
+const ROOTS_PAGE = 200, ROOTS_MAX_SCAN = 2000;
+export async function recentRoots(DB, limit) {
+  const roots = [], seen = new Set();
+  let before = null;
+  for (let read = 0; roots.length < limit && read < ROOTS_MAX_SCAN;) {
+    const { results } = await DB.prepare('SELECT p.id, COALESCE(l.root_id,p.id) AS root FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id' +
+      (before === null ? '' : ' WHERE p.id<?') + ' ORDER BY p.id DESC LIMIT ' + ROOTS_PAGE).bind(...(before === null ? [] : [before])).all();
+    for (const r of results) {
+      if (seen.has(r.root)) continue;
+      seen.add(r.root); roots.push(r.root);
+      if (roots.length === limit) break;
+    }
+    read += results.length;
+    if (results.length < ROOTS_PAGE) break;
+    before = results.at(-1).id;
+  }
+  return roots;
+}
+
 export async function tangTurns(DB, now = Date.now()) {
-  const { results: top } = await DB.prepare('SELECT COALESCE(l.root_id,p.id) AS root, MAX(p.id) AS last FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id GROUP BY root ORDER BY last DESC LIMIT 40').all();
-  if (!top.length) return [];
-  const roots = top.map(r => r.root), marks = qs(roots);
+  const roots = await recentRoots(DB, 40);
+  if (!roots.length) return [];
+  const marks = qs(roots);
   const [it, h] = await DB.batch([
     DB.prepare(threadItems(marks)).bind(...roots, ...roots),
     DB.prepare('SELECT post_id,author FROM tang_hearts WHERE post_id IN (' + marks + ')').bind(...roots),

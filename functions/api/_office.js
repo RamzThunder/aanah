@@ -216,6 +216,13 @@ function mineOf(state, viewer) {
 }
 
 // 목록: 최근 60개(오래된 것부터). before=번호면 그 앞 60개. 내 할 일(열린 대화)과 비서마다 마지막 확인 시각도 준다.
+// 화면이 15초마다 다시 볼 때 먼저 묻는 값. 새 말(가장 큰 말 번호), 열린 대화 목록, 비서 확인 시각 중 하나라도 바뀌면 달라진다.
+// 같으면 화면은 대화 전체(60개 + 호출·대화 정보)를 다시 읽지 않는다. 읽는 줄은 열린 대화 수 + 몇 줄뿐(2026-12-17 D1 한도 초과 뒤).
+export async function officeStamp(DB) {
+  const row = await DB.prepare("SELECT (SELECT MAX(id) FROM office_messages) AS m,(SELECT group_concat(id) FROM office_groups WHERE status='open') AS g,(SELECT MAX(at) FROM collab_seen) AS s").first();
+  return [row?.m ?? 0, row?.g ?? '', row?.s ?? 0].join('|');
+}
+
 export async function loadOffice(DB, viewer, { before, now } = {}) {
   const state = await officeState(DB, now ?? Date.now());
   const args = []; let cond = '';

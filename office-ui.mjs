@@ -283,6 +283,10 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   }
   older.onclick = () => void refresh(true);
 
+  // 지난번에 받은 stamp(어느 화면 것인지와 함께). 같은 화면을 다시 볼 때 보내면, 바뀐 게 없을 땐 서버가 짧게 답한다.
+  let stamp = null, stampView = null;
+  const since = view => stampView === view && stamp ? '&stamp=' + encodeURIComponent(stamp) : '';
+  const keepStamp = (view, data) => { stamp = data.stamp ?? null; stampView = stamp ? view : null; };
   async function refresh(prepend = false) {
     if (loading) { if (!prepend) again = true; return; }
     loading = true;
@@ -292,8 +296,11 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
       const want = prepend ? null : openCall();
       if (want) {
         // 호출 하나 보기: 대화 전체(60개)를 그리지 않는다.
-        const data = await api(null, focusQuery(want));
+        const view = 'call:' + want;
+        const data = await api(null, focusQuery(want) + since(view));
         if (openCall() !== want) return;
+        keepStamp(view, data);
+        if (data.unchanged && focus === want) return;
         ({ messages, mine } = focusView(data, getViewer()));
         focus = want; next = null; stick = true; loaded = true;
         if (inOffice()) render();
@@ -301,7 +308,9 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
       }
       if (focus && prepend) return;
       focus = null;
-      const data = await api(null, prepend && next ? '&before=' + next : '');
+      const data = await api(null, prepend && next ? '&before=' + next : since('all'));
+      if (!prepend) keepStamp('all', data);
+      if (data.unchanged && loaded) return;
       messages = prepend ? [...data.messages, ...messages] : data.messages;
       if (!prepend) { mine = data.mine || []; seen = data.seen || {}; next = data.next_before; } else next = data.next_before;
       stick = !prepend && (near || !loaded);

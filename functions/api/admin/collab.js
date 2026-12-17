@@ -1,4 +1,5 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
+import { ensureSchemas } from '../_schema.js';
 import { accessEnabled } from '../_owner-access.js';
 import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
@@ -6,25 +7,24 @@ import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-mem
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 import { exportCollab, importCollab } from '../_collab-transfer.js';
 import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
-import { loadCallContext, loadOffice, officeSchema, officeWrite } from '../_office.js';
+import { loadCallContext, loadOffice, officeSchema, officeStamp, officeWrite } from '../_office.js';
 import { loadMorning, morningAudioRead, morningAudioWrite, morningSchema, morningWrite, validDate, MAX_AUDIO_BYTES } from '../_morning.js';
 
 import { AGENTS } from '../../../collab-roster.mjs';
 const AGENT_TOPICS_PER_DAY = 3; // 비서 한 명이 하루(한국 시각)에 올릴 수 있는 새 안건 수
 // 토큰으로 들어오는 비서의 검증값 이름: COLLAB_<아이디 대문자>_SHA256 (없으면 그 비서는 브라우저 연결로만 들어온다)
 const KEYS = Object.fromEntries(AGENTS.map(a => [a, 'COLLAB_' + a.toUpperCase() + '_SHA256']));
-const schema = [
+const baseSchema = [
   "CREATE TABLE IF NOT EXISTS collab_topics (id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL, author TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, assignees TEXT NOT NULL, decision TEXT, decided_at INTEGER, request_id TEXT NOT NULL, UNIQUE(author,request_id))",
   "CREATE TABLE IF NOT EXISTS collab_replies (id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL REFERENCES collab_topics(id), created_at INTEGER NOT NULL, author TEXT NOT NULL, body TEXT NOT NULL, request_id TEXT NOT NULL, UNIQUE(topic_id,author,request_id))",
   "CREATE INDEX IF NOT EXISTS collab_replies_topic ON collab_replies(topic_id,id)",
-  ...roundSchema,
-  ...accessSchema,
-  ...memberSchema,
-  ...trashSchema,
-  ...tangSchema,
-  ...officeSchema,
-  ...morningSchema,
 ];
+// 묶음 이름은 차례 API(collab-turns.js)와 같이 쓴다. 바꾸면 그 묶음을 한 번 다시 보낸다.
+export const COLLAB_SCHEMAS = [
+  ['base', baseSchema], ['access', accessSchema], ['members', memberSchema], ['trash', trashSchema],
+  ['rounds', roundSchema], ['tang', tangSchema], ['office', officeSchema], ['morning', morningSchema],
+];
+const CORE = 4;
 const ok = (data, status) => json(data, status);
 const fail = (error, status = 400) => ok({ error }, status);
 const text = (s, max) => typeof s === 'string' && s.trim().length && s.trim().length <= max ? s.trim() : '';
@@ -81,12 +81,11 @@ export async function readBytes(request, max) {
   return out;
 }
 
-let setup = new WeakMap();
-export async function ensureCollabSchema(DB) {
-  if (!setup.has(DB)) {
-    setup.set(DB, DB.batch(schema.map(sql => DB.prepare(sql))).catch(error => { setup.delete(DB); throw error; }));
-  }
-  await setup.get(DB);
+// 표 준비는 문장 목록이 바뀐 묶음만 보낸다(_schema.js). 평소엔 버전 표 한 번 읽기.
+// feature: 이 요청이 쓰는 묶음(tang·office·morning, 없으면 rounds). 표가 처음 생기는 때에도 그 묶음을 먼저 만든다.
+export async function ensureCollabSchema(DB, feature = 'rounds') {
+  const need = COLLAB_SCHEMAS.find(([name]) => name === feature);
+  await ensureSchemas(DB, [...COLLAB_SCHEMAS.slice(0, CORE), ...(need ? [need] : []), ...COLLAB_SCHEMAS.slice(CORE).filter(g => g !== need)]);
 }
 
 export async function onRequest(context) {
@@ -119,7 +118,7 @@ async function handle(context) {
   if (browser && request.method === 'POST' && origin !== url.origin) return fail('비서실 화면에서 직접 답해주세요.',403);
   if (!DB) return fail('협업함 저장소가 아직 연결되지 않았어요.',503);
   try {
-    await ensureCollabSchema(DB);
+    await ensureCollabSchema(DB, ['tang', 'office', 'morning'].find(k => url.searchParams.get(k) === '1'));
     // 비서가 비서실을 열거나 쓸 때마다 마지막 확인 시각을 남긴다(멤버 카드에 보인다).
     if (viewer !== 'admin') await touchSeen(DB, viewer);
     // 비서실 옮기기(내보내기·가져오기)는 얌만. 비서 연결과 비밀값은 파일에 넣지 않는다.
@@ -153,20 +152,27 @@ async function handle(context) {
     if (url.searchParams.get('office') === '1') {
       if (roleScope?.topic_id) return fail('비서 고정 연결로 들어와야 사무실을 쓸 수 있어요.',403);
       if (request.method === 'GET') {
+        // ?stamp=지난 값: 그 뒤로 바뀐 게 없으면 짧게 답한다(화면의 15초 다시 보기용). 바뀌었으면 평소처럼 다 주고 새 stamp를 붙인다.
+        const stamp = await officeStamp(DB);
+        if (url.searchParams.get('stamp') === stamp) return ok({ unchanged: true, stamp });
+        const withStamp = async res => {
+          if (res.status !== 200) return res;
+          return ok({ ...(await res.json()), stamp });
+        };
         if (url.searchParams.has('call')) {
           const call = Number(url.searchParams.get('call'));
           if (!validId(call)) return fail('잘못된 호출 번호예요.');
-          return await loadCallContext(DB, viewer, { call });
+          return await withStamp(await loadCallContext(DB, viewer, { call }));
         }
         // 호출 대화 하나(내가 건 호출 등): &group=대화 번호(부른 말 번호)
         if (url.searchParams.has('group')) {
           const group = Number(url.searchParams.get('group'));
           if (!validId(group)) return fail('잘못된 호출 번호예요.');
-          return await loadCallContext(DB, viewer, { group });
+          return await withStamp(await loadCallContext(DB, viewer, { group }));
         }
         const raw = url.searchParams.get('before'), before = raw === null ? null : Number(raw);
         if (raw !== null && !validId(before)) return fail('잘못된 페이지 번호예요.');
-        return ok(await loadOffice(DB, viewer, { before }));
+        return ok({ ...(await loadOffice(DB, viewer, { before })), stamp });
       }
       const input = await readInput(request);
       if (!input) return fail('올바른 JSON을 보내주세요.');
