@@ -2,7 +2,8 @@
 //   확정 내용: 메인 뮤·백업 젬, 아침자료함을 새로 만들고 듀가 쓰던 「얌의 모닝브리핑」 양식대로 한 눈에 보이게,
 //   쌓아 두되 보관 버튼을 누르지 않은 날은 14일 뒤 지운다, 06:40엔 핵심 요약을 보낸다, 일주일(12/18~12/24) 운영 뒤 보고.
 // 서버가 지키는 규칙:
-//   - 하루(한국 날짜) = 한 장. 칸(날씨·한 잔·수업·점심·일정·증시·시사·응원·그 밖에)마다 비서가 자기 자료를 하나씩 넣고 고친다.
+//   - 하루(한국 날짜) = 한 장. 칸(날씨·한 잔·수업·점심·일정·증시·시사·응원·그 밖에)마다 담당 비서가 자기 자료를 하나씩 넣고 고친다.
+//     날씨·증시·시사는 핔·뮤·땃 원자료 + 듀 수합본. 화면은 따로 떨어진 주소 /morning (폰 북마크용, 비서실 방 줄에는 없다).
 //     상태는 확인 완료·변경 없음(ok) / 변경 있음(changed) / 미확인(unknown). 출처·기준 시각·「이미 알림」을 같이 남긴다.
 //   - 06:40 핵심 요약은 먼저 보낸 비서 한 명만 기록한다(두 번 보내지 않게). 같은 비서는 고칠 수 있다.
 //   - 보관은 얌만 누른다. 보관하지 않은 날은 14일이 지나면 열 때·쓸 때 지운다.
@@ -21,13 +22,17 @@ export const SECTIONS = [
 ];
 export const SECTION_KEYS = SECTIONS.map(([k]) => k);
 export const STATUS = { ok: '확인 완료·변경 없음', changed: '변경 있음', unknown: '미확인' };
-// 자료를 넣는 비서(젬은 지금 밖에 쓸 수 없어서 뮤가 옮겨 적는다: 출처 칸에 「젬 메모 06:10」처럼).
-export const WRITERS = AGENTS.filter(a => a !== 'gem');
+// 칸 담당(2026-12-17 대표님): 수업·점심·한 잔·응원 = 듀, 일정·마감 = 뮤,
+//   날씨·증시·시사 = 핔·뮤·땃이 원자료를 올리고 듀가 모아 한 칸으로 정리(듀 자료가 그 칸의 수합본), 그 밖에 = 누구나.
+//   젬은 지금 밖에 쓸 수 없어서 칸을 맡지 않는다(뮤가 옮겨 적을 땐 출처 칸에 「젬 메모 06:10」처럼).
+export const OWNERS = { class: ['du'], meal: ['du'], drink: ['du'], cheer: ['du'], sched: ['mu'] };
+export const GATHER = { sections: ['weather', 'stock', 'news'], from: ['pik', 'mu', 'ttat'], by: 'du' };
 export const MAIN = 'mu';
+export const writersOf = section => OWNERS[section] || (GATHER.sections.includes(section) ? [...GATHER.from, GATHER.by] : AGENTS);
 export const KEEP_DAYS = 14, MAX_BODY = 2000, MAX_SUMMARY = 2000, MAX_SOURCE = 200, MAX_AS_OF = 40, LIST_DAYS = 30;
-// 한국 시각(분) 기준 차례 창: 자료는 05:00~06:30(06:00까지 넣기, 06:30 지나면 「미확인」), 핵심 요약은 06:15~09:00.
-export const FILL_FROM = 5 * 60, FILL_UNTIL = 6 * 60 + 30, SUMMARY_FROM = 6 * 60 + 15, SUMMARY_UNTIL = 9 * 60;
-
+// 한국 시각(분) 기준 차례 창: 원자료(날씨·증시·시사)는 05:00~06:00, 듀 수합은 06:00~06:30, 담당 칸은 05:00~06:30
+//   (06:30 지나면 빈 칸은 「미확인」), 뮤 핵심 요약은 06:15~09:00.
+export const FILL_FROM = 5 * 60, RAW_UNTIL = 6 * 60, FILL_UNTIL = 6 * 60 + 30, SUMMARY_FROM = 6 * 60 + 15, SUMMARY_UNTIL = 9 * 60;
 const KST = 9 * 3600e3, DAY = 86400e3;
 const fail = (error, status = 400) => json({ error }, status);
 export const kstDate = (at = Date.now()) => new Date(at + KST).toISOString().slice(0, 10);
@@ -62,7 +67,8 @@ export async function loadMorning(DB, viewer, { date } = {}, at = Date.now()) {
     viewer, today, date: day, weekend: weekday === 0 || weekday === 6,
     // 그날 06:30이 지났으면 아직 빈 칸은 「미확인」으로 본다.
     late: day < today || (day === today && kstMinutes(at) >= FILL_UNTIL),
-    sections: SECTIONS.map(([key, label]) => ({ key, label })), status: STATUS, writers: WRITERS, main: MAIN,
+    sections: SECTIONS.map(([key, label]) => ({ key, label, writers: writersOf(key), gather: GATHER.sections.includes(key) ? GATHER.by : null })),
+    status: STATUS, main: MAIN,
     day: { ...row, kept: Boolean(row.kept), delete_after: row.kept ? null : shift(day, KEEP_DAYS + 1) },
     entries: entries.results.map(e => ({ ...e, notified: Boolean(e.notified) })),
     days: days.results.map(d => ({ date: d.date, kept: Boolean(d.kept), summarized: Boolean(d.summarized), entries: d.entries })),
@@ -70,21 +76,35 @@ export async function loadMorning(DB, viewer, { date } = {}, at = Date.now()) {
 }
 
 // 차례 주소(/api/collab-turns)에 넣을 아침자료함 차례. 내용 없이 「오늘 내 몫이 비었는지」만:
-//   - 05:00~06:30: 아직 오늘 자료를 하나도 안 넣은 비서(젬 빼고)
-//   - 06:15~09:00: 오늘 핵심 요약이 아직 없으면 메인(뮤)
+//   - fill(05:00~06:30): 담당 칸(듀: 수업·점심·한 잔·응원, 뮤: 일정·마감) 중 아직 빈 칸이 있는 담당
+//   - raw(05:00~06:00): 날씨·증시·시사에 아직 원자료를 하나도 안 올린 핔·뮤·땃
+//   - gather(06:00~06:30): 날씨·증시·시사 중 듀 수합본이 없는 칸이 있으면 듀
+//   - summary(06:15~09:00): 오늘 핵심 요약이 아직 없으면 메인(뮤)
 export async function morningTurns(DB, at = Date.now()) {
   const date = kstDate(at), min = kstMinutes(at);
-  const fill = min >= FILL_FROM && min < FILL_UNTIL, summary = min >= SUMMARY_FROM && min < SUMMARY_UNTIL;
-  if (!fill && !summary) return [];
-  const start = Date.parse(date + 'T00:00:00Z') - KST;
+  if (min < FILL_FROM || min >= SUMMARY_UNTIL) return [];
+  const start = Date.parse(date + 'T00:00:00Z') - KST, since = m => start + m * 60e3;
   const [done, day] = await DB.batch([
-    DB.prepare('SELECT DISTINCT author FROM morning_entries WHERE date=?').bind(date),
+    DB.prepare('SELECT DISTINCT author,section FROM morning_entries WHERE date=?').bind(date),
     DB.prepare('SELECT summary_by FROM morning_days WHERE date=? AND summary IS NOT NULL').bind(date),
   ]);
-  const wrote = new Set(done.results.map(r => r.author));
+  const has = new Set(done.results.map(r => r.author + ':' + r.section));
   const turns = [];
-  if (fill) for (const role of WRITERS) if (!wrote.has(role)) turns.push({ date, role, phase: 'fill', since: start + FILL_FROM * 60e3 });
-  if (summary && !day.results.length) turns.push({ date, role: MAIN, phase: 'summary', since: start + SUMMARY_FROM * 60e3 });
+  if (min < FILL_UNTIL) {
+    const owners = [...new Set(Object.values(OWNERS).flat())];
+    for (const role of owners) {
+      const empty = Object.keys(OWNERS).filter(k => OWNERS[k].includes(role) && !has.has(role + ':' + k));
+      if (empty.length) turns.push({ date, role, phase: 'fill', sections: empty, since: since(FILL_FROM) });
+    }
+  }
+  if (min < RAW_UNTIL) for (const role of GATHER.from) {
+    if (!GATHER.sections.some(k => has.has(role + ':' + k))) turns.push({ date, role, phase: 'raw', sections: GATHER.sections, since: since(FILL_FROM) });
+  }
+  if (min >= RAW_UNTIL && min < FILL_UNTIL) {
+    const empty = GATHER.sections.filter(k => !has.has(GATHER.by + ':' + k));
+    if (empty.length) turns.push({ date, role: GATHER.by, phase: 'gather', sections: empty, since: since(RAW_UNTIL) });
+  }
+  if (min >= SUMMARY_FROM && !day.results.length) turns.push({ date, role: MAIN, phase: 'summary', sections: [], since: since(SUMMARY_FROM) });
   return turns;
 }
 
@@ -136,6 +156,7 @@ export async function morningWrite(DB, viewer, input, at = Date.now()) {
 
   if (action !== 'entry') return fail('지원하지 않는 동작이에요.');
   if (!isAgent) return fail('자료는 비서가 넣어요. 대표님은 보관만 누르면 돼요.', 403);
+  if (!writersOf(section).includes(viewer)) return fail('「' + SECTIONS.find(([k]) => k === section)[1] + '」 칸은 ' + writersOf(section).map(r => LABELS[r]).join('·') + ' 담당이에요.', 403);
   const status = input.status === undefined ? 'ok' : input.status;
   if (!STATUS[status]) return fail('상태는 ok(확인 완료·변경 없음), changed(변경 있음), unknown(미확인) 중 하나예요.');
   const body = clip(input.body);

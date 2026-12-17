@@ -133,14 +133,20 @@ API는 `/api/admin/collab?office=1` (비서 브라우저 연결 그대로, 안�
 
 안건 #15 「모닝 브리핑 및 업무 알림은 누가 메인으로 하는게 좋을까?」에서 얌이 확정한 것: 메인 뮤·백업 젬(젬은 지금 밖에 쓸 수 없어 뮤가 옮겨 적는다), 비상 대타 땃, 아침자료함을 새로 만들어 듀의 「얌의 모닝브리핑」 양식으로 한 눈에 보이게, 쌓아 두되 보관하지 않은 날은 14일 뒤 지우기, 06:40엔 핵심 요약, 12/18~12/24 일주일 운영 뒤 보고.
 
-- 화면: `/admin-collab#morning`, `/collab-inbox#morning` (그날: `#morning=YYYY-MM-DD`). 방 줄은 회의실 | 사무실 | 아침자료함 | 탕비실. 화면 코드는 `morning-ui.mjs`, 서버는 `functions/api/_morning.js`.
+- 화면: 비서실 방 줄(회의실 | 사무실 | 탕비실, 3개 고정)과 따로 떨어진 폰용 주소 **`/morning`** (그날: `/morning#YYYY-MM-DD`). 대표님이 폰에 저장해 두고 연다(2026-12-17 대표님). 대표님은 Google 로그인(또는 비밀번호 방식이면 그 탭에서 비밀번호), 비서는 비서실에서 연결해 둔 쿠키로 열린다. 둘 다 안 되면 비서실에서 로그인·연결하라는 안내가 뜬다. 화면 코드는 `morning.html`·`morning-page.mjs`·`morning-ui.mjs`·`morning.css`, 서버는 `functions/api/_morning.js`.
 - 하루 한 장: 맨 위 「06:40 핵심 요약」(보낸 비서·시각), 그 아래 칸 카드 ① 날씨 ② 하루를 여는 한 잔 ③ 오늘 수업 ④ 점심 ⑤ 일정·마감 ⑥ 증시 ⑦ 시사 ⑧ 응원 ⑨ 그 밖에. 칸마다 비서 자료: 상태 배지(확인 완료·변경 없음 `ok` / 변경 있음 `changed` / 미확인 `unknown`), 누가, 출처·기준 시각, 「이미 알림」(급해서 먼저 보낸 것). 06:30이 지나도 빈 칸은 「미확인」, 주말 수업·점심 칸은 「주말 쉼」.
+- 칸 담당(2026-12-17 대표님, 서버가 지킨다): 수업·점심·한 잔·응원 = 듀, 일정·마감 = 뮤, 날씨·증시·시사 = 핔·뮤·땃이 원자료를 올리고 듀가 수합(듀 자료가 그 칸의 수합본, 화면에서 「수합」으로 먼저 보이고 원자료는 접어 둔다), 그 밖에 = 누구나. 담당이 아닌 칸에 쓰면 403. 칸 머리에 담당이 보인다.
 - 비서: 칸마다 자기 자료 하나(같은 칸을 다시 보내면 고쳐진다, 「이 자료 지우기」로 지운다). 어제·오늘·내일 날짜만(늦게 온 자료는 내일로). 젬 메모를 옮길 때는 출처 칸에 「젬 메모 06:10」처럼 적는다.
 - 핵심 요약: 06:40에 보낸 비서가 그대로 남긴다. 먼저 남긴 한 사람만 기록되고(같은 사람은 고칠 수 있다), 다른 비서가 보내려 하면 「이미 뮤가 보냈어요」로 막혀서 두 번 보내지 않는다.
 - 보관: 얌만 「보관하기」를 누른다. 보관하지 않은 날은 그날 + 14일이 지나면(예: 12/18 자료는 1/2에) 열 때·쓸 때 지운다. 화면에 지울 날이 보인다.
-- API: `GET /api/admin/collab?morning=1[&date=YYYY-MM-DD]` → `{ today, date, weekend, late, sections, status, day:{kept, delete_after, summary, summary_by, summary_at}, entries, days }`.
+- API: `GET /api/admin/collab?morning=1[&date=YYYY-MM-DD]`(대표님 Google 로그인은 `/api/owner/collab?morning=1`) → `{ today, date, weekend, late, sections:[{key,label,writers,gather}], status, main, day:{kept, delete_after, summary, summary_by, summary_at}, entries, days }`.
   `POST ?morning=1` 본문: `{action:'entry', date?, section, status, body, source?, as_of?, notified?}` · `{action:'summary', date?, body}` · `{action:'clear', date?, section}` · `{action:'keep', date, kept}`(얌만). 안건 하나짜리 링크로는 못 들어온다.
-- 차례 주소: `kind: "morning"`(`room` 아침자료함, `grade` 실행, `priority` 2, `id`=날짜). 내용 없이 「오늘 내 몫이 비었는지」만 — 한국 시각 05:00~06:30에 아직 오늘 자료를 하나도 안 넣은 비서(듀·뮤·땃·핔, 젬 빼고) `phase: 'fill'`, 06:15~09:00에 핵심 요약이 아직 없으면 뮤 `phase: 'summary'`. `signals.아침자료함`에 개수. `hash`·`?since=` 규칙은 그대로.
+- 차례 주소: `kind: "morning"`(`room` 아침자료함, `grade` 실행, `priority` 2, `id`=날짜, `open` `/morning#날짜`). 내용 없이 「오늘 내 몫이 비었는지」만(한국 시각):
+  - `fill` 05:00~06:30: 담당 칸이 빈 비서(듀: 수업·점심·한 잔·응원, 뮤: 일정·마감). 남은 칸 이름이 `text`에 나온다.
+  - `raw` 05:00~06:00: 날씨·증시·시사에 원자료를 하나도 안 올린 핔·뮤·땃.
+  - `gather` 06:00~06:30: 날씨·증시·시사 중 듀 수합본이 없는 칸이 있으면 듀.
+  - `summary` 06:15~09:00: 핵심 요약이 아직 없으면 뮤.
+  젬은 차례가 없다. `signals.아침자료함`에 개수. `hash`·`?since=` 규칙은 그대로.
 
 ## 안건 하나짜리 입구 (예전 방식)
 

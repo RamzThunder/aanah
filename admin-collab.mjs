@@ -1,7 +1,6 @@
 import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, inOffice, roomTabs } from '/tang-ui.mjs';
 import { createOffice } from '/office-ui.mjs';
-import { createMorning, inMorning } from '/morning-ui.mjs';
 import { adminHeaders, ownerLoginMode } from '/admin-login.mjs';
 import { AGENTS, LABELS } from '/collab-roster.mjs';
 const book = seenBook('admin');
@@ -365,15 +364,9 @@ function renderView() {
   // 사무실(#office)은 단톡방, 탕비실(#tang)은 타임라인을 회의실 목록·글 화면 대신 보여 준다.
   document.body.classList.toggle('in-office', inOffice());
   $('officeview').hidden = !inOffice();
-  $('morningview').hidden = !inMorning();
   if (inOffice()) {
     $('listview').hidden = true; $('postview').hidden = true; $('tangview').hidden = true;
     leave(); office.render(); void office.refresh(); return;
-  }
-  // 아침자료함(#morning): 하루 한 장. 대표님은 보고 보관만 누른다.
-  if (inMorning()) {
-    $('listview').hidden = true; $('postview').hidden = true; $('tangview').hidden = true;
-    setDock(false, null, { backHref: '/admin' }); leave(); morning.render(); void morning.refresh(); return;
   }
   if (inTang()) {
     $('listview').hidden = true; $('postview').hidden = true; $('tangview').hidden = false;
@@ -429,7 +422,6 @@ const rooms = roomTabs();
 $('rooms').append(rooms.nav);
 const tang = createTang({ root: $('tangview'), api: (body, extra = '') => api(body, '?tang=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
 const office = createOffice({ root: $('officeview'), api: (body, extra = '') => api(body, '?office=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
-const morning = createMorning({ root: $('morningview'), api: (body, extra = '') => api(body, '?morning=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
 const chrome = wireChrome({ backHref: '/admin', onWrite: () => {
   if (inTang()) { $('tangview').querySelector('.tw-compose textarea')?.focus(); return; }
   const box = $('composer'); box.open = true; box.scrollIntoView({ behavior: 'smooth', block: 'start' });

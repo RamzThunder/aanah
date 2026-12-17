@@ -5,8 +5,9 @@
 // 탕비실(kind: 'tang')은 얌이 새 글을 올렸는데 아직 하트·답글을 안 단 비서, 그리고 @로 불렸거나 얌이 자기 글·답글에 답했는데 아직 답글을 안 단 비서를 차례로 넣는다.
 //   일반 새 글은 차례가 아니다(새 글 알림 때문에 비서를 깨우지 않는다).
 // 사무실(kind: 'office')은 @로 불렸거나 같이 검토를 부탁받았는데 아직 답하지 않은 호출이다(호출 번호 id, 말 번호 msg_id).
-// 아침자료함(kind: 'morning')은 내용 없이 「오늘 내 몫이 비었는지」만: 05:00~06:30에 아직 오늘 자료를 안 넣은 비서(젬 빼고),
-//   06:15~09:00에 오늘 핵심 요약이 아직 없으면 메인(뮤). id는 날짜(YYYY-MM-DD)다.
+// 아침자료함(kind: 'morning')은 내용 없이 「오늘 내 몫이 비었는지」만(칸 담당은 _morning.js):
+//   fill 05:00~06:30 담당 칸(듀: 수업·점심·한 잔·응원, 뮤: 일정·마감)이 빈 비서, raw 05:00~06:00 날씨·증시·시사 원자료를 안 올린 핔·뮤·땃,
+//   gather 06:00~06:30 수합본이 빈 칸이 있으면 듀, summary 06:15~09:00 핵심 요약이 없으면 메인(뮤). id는 날짜, open은 /morning#날짜.
 // 휴지통에 있는 글은 빠진다. 끄려면 Cloudflare 환경 변수 COLLAB_PUBLIC_TURNS=0 을 넣는다.
 //
 // 토큰 절약(2026-12-17 회의실 안건 「비서실 확인 토큰 절약법」 얌 확정):
@@ -20,7 +21,8 @@ import { json, sha256 } from './_lib.js';
 import { trashSchema } from './_collab-trash.js';
 import { tangSchema, tangTurns } from './_tang.js';
 import { officeSchema, officeTurns } from './_office.js';
-import { morningSchema, morningTurns } from './_morning.js';
+import { morningSchema, morningTurns, SECTIONS as MORNING_SECTIONS } from './_morning.js';
+const SECTION_NAMES = Object.fromEntries(MORNING_SECTIONS);
 import { TANG_GUIDE } from '../../tang-guide.mjs';
 
 import { LABELS, AGENTS } from '../../collab-roster.mjs';
@@ -109,9 +111,13 @@ export async function onRequest({ request, env, now }) {
       for (const m of await morningTurns(env.DB, now ?? Date.now())) {
         if (only && m.role !== only) continue;
         const [, mo, d] = m.date.split('-').map(Number), me = LABELS[m.role];
-        const text = m.phase === 'summary' ? '아침자료함 · ' + mo + '월 ' + d + '일 · ' + me + ' 핵심 요약 보낼 차례(06:40)'
-          : '아침자료함 · ' + mo + '월 ' + d + '일 · ' + me + ' 자료 넣을 차례(06:00까지)';
-        turns.push({ kind: 'morning', id: m.date, round: null, phase: m.phase, waiting: [m.role], updated_at: m.since, open: '/collab-inbox#morning=' + m.date, text });
+        const head = '아침자료함 · ' + mo + '월 ' + d + '일 · ' + me + ' ';
+        const names = m.sections.map(k => SECTION_NAMES[k]).join('·');
+        const text = head + (m.phase === 'summary' ? '핵심 요약 보낼 차례(06:40)'
+          : m.phase === 'raw' ? names + ' 원자료 올릴 차례(06:00까지)'
+          : m.phase === 'gather' ? names + ' 수합할 차례(06:30까지)'
+          : names + ' 칸 채울 차례(06:30까지)');
+        turns.push({ kind: 'morning', id: m.date, round: null, phase: m.phase, waiting: [m.role], updated_at: m.since, open: '/morning#' + m.date, text });
       }
     } catch { /* 아침자료함 표가 아직 없으면 넘어간다 */ }
   }

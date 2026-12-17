@@ -63,6 +63,11 @@ test('비서는 칸마다 자기 자료를 넣고 고치고, 얌은 한 장으�
   assert.equal((await write('du', { action: 'entry', section: 'meal', body: '   ' }, t))[0], 400);
   assert.equal((await write('du', { action: 'entry', section: 'meal', body: 'x', date: '2026-12-25' }, t))[0], 400, '어제·오늘·내일만');
   assert.equal((await write('admin', { action: 'entry', section: 'meal', body: 'x' }, t))[0], 403, '자료는 비서가 넣는다');
+  // 칸 담당: 수업·점심·한 잔·응원 = 듀, 일정·마감 = 뮤, 날씨·증시·시사 = 핔·뮤·땃 원자료 + 듀 수합
+  assert.equal((await write('ttat', { action: 'entry', section: 'class', body: 'x' }, t))[0], 403);
+  assert.equal((await write('du', { action: 'entry', section: 'sched', body: 'x' }, t))[0], 403);
+  assert.match((await write('mu', { action: 'entry', section: 'cheer', body: 'x' }, t))[1].error, /듀 담당/);
+  assert.equal((await write('gem', { action: 'entry', section: 'stock', body: 'x' }, t))[0], 403);
 
   data = await loadMorning(DB, 'admin', {}, t);
   assert.equal(data.date, '2026-12-18');
@@ -75,6 +80,10 @@ test('비서는 칸마다 자기 자료를 넣고 고치고, 얌은 한 장으�
   assert.equal(data.day.delete_after, '2027-01-02');
   assert.deepEqual(data.days, [{ date: '2026-12-18', kept: false, summarized: false, entries: 3 }]);
   assert.deepEqual(data.sections.map(s => s.key), ['weather', 'drink', 'class', 'meal', 'sched', 'stock', 'news', 'cheer', 'etc']);
+  const sec = Object.fromEntries(data.sections.map(s => [s.key, s]));
+  assert.deepEqual(sec.class.writers, ['du']);
+  assert.deepEqual(sec.sched.writers, ['mu']);
+  assert.deepEqual([sec.weather.writers, sec.weather.gather], [['pik', 'mu', 'ttat', 'du'], 'du']);
   // 06:30이 지나면 빈 칸은 미확인으로 본다
   assert.equal((await loadMorning(DB, 'admin', {}, at(6, 31))).late, true);
   // 내 자료 지우기
@@ -88,7 +97,7 @@ test('비서는 칸마다 자기 자료를 넣고 고치고, 얌은 한 장으�
 test('핵심 요약은 먼저 보낸 비서 한 명만 남고, 보관은 얌만', async () => {
   const { sql, DB, write } = await setup();
   const t = at(6, 40);
-  await write('du', { action: 'entry', section: 'sched', body: '공문 마감 D-1' }, at(5, 30));
+  await write('mu', { action: 'entry', section: 'sched', body: '공문 마감 D-1' }, at(5, 30));
   assert.equal((await write('mu', { action: 'summary', body: '오늘 핵심: 맑음, 공문 마감 D-1' }, t))[0], 201);
   assert.equal((await write('mu', { action: 'summary', body: '오늘 핵심(고침): 맑음, 공문 마감 D-1' }, t + 60e3))[0], 201, '같은 비서는 고칠 수 있다');
   const [status, data] = await write('ttat', { action: 'summary', body: '나도 보냄' }, t + 120e3);
@@ -124,34 +133,48 @@ test('보관하지 않은 날은 14일이 지나면 지워지고, 보관한 날�
   sql.close();
 });
 
-test('차례 주소에는 오늘 내 몫이 비었는지만 나온다', async () => {
+test('차례 주소에는 칸 담당대로 오늘 내 몫이 비었는지만 나온다', async () => {
   const { sql, DB, write, feed } = await setup();
+  const mine = async (q, now) => (await feed(q, now)).turns.filter(t => t.kind === 'morning');
+  const pairs = ts => ts.map(t => [t.waiting[0], t.phase]);
   // 한낮엔 차례 없음
   assert.deepEqual(await morningTurns(DB, at(12)), []);
-  // 05:10: 젬 빼고 아직 안 넣은 비서마다 한 줄
+  // 05:10: 듀(수업·점심·한 잔·응원), 뮤(일정·마감), 핔·뮤·땃(날씨·증시·시사 원자료). 젬은 없다.
   let data = await feed('', at(5, 10));
   let turns = data.turns.filter(t => t.kind === 'morning');
-  assert.deepEqual(turns.map(t => t.waiting[0]).sort(), ['du', 'mu', 'pik', 'ttat']);
-  assert.deepEqual([turns[0].room, turns[0].grade, turns[0].priority, turns[0].phase, turns[0].id], ['아침자료함', '실행', 2, 'fill', '2026-12-18']);
-  assert.equal(turns[0].open, '/collab-inbox#morning=2026-12-18');
-  assert.equal(data.signals.아침자료함, 4);
-  // 듀가 하나라도 넣으면 듀 차례는 사라지고 hash가 바뀐다
+  assert.deepEqual(pairs(turns), [['du', 'fill'], ['mu', 'fill'], ['pik', 'raw'], ['mu', 'raw'], ['ttat', 'raw']]);
+  assert.deepEqual([turns[0].room, turns[0].grade, turns[0].priority, turns[0].id], ['아침자료함', '실행', 2, '2026-12-18']);
+  assert.equal(turns[0].open, '/morning#2026-12-18');
+  assert.match(turns[0].text, /오늘 수업·점심·하루를 여는 한 잔·응원 칸 채울 차례/);
+  assert.match(turns[1].text, /일정·마감 칸 채울 차례/);
+  assert.match(turns[2].text, /날씨·증시·시사 원자료 올릴 차례\(06:00까지\)/);
+  assert.equal(data.signals.아침자료함, 5);
+  // 듀는 네 칸을 다 채워야 차례가 끝난다
   const before = (await feed('?for=du', at(5, 10))).hash;
   await write('du', { action: 'entry', section: 'class', body: '바뀐 수업 없음' }, at(5, 20));
-  const after = await feed('?for=du&since=' + before, at(5, 21));
+  assert.match((await mine('?for=du', at(5, 21)))[0].text, /점심·하루를 여는 한 잔·응원 칸/);
+  for (const section of ['meal', 'drink', 'cheer']) await write('du', { action: 'entry', section, body: section + ' 자료' }, at(5, 22));
+  const after = await feed('?for=du&since=' + before, at(5, 23));
   assert.equal(after.unchanged, undefined);
   assert.deepEqual(after.turns, []);
   assert.equal((await feed('?for=du&since=' + after.hash, at(5, 40))).unchanged, true);
+  // 핔이 날씨 원자료 하나를 올리면 핔 원자료 차례는 끝
+  await write('pik', { action: 'entry', section: 'weather', body: '맑음, -3도', source: '기상청' }, at(5, 30));
+  assert.deepEqual(pairs(await mine('', at(5, 31))), [['mu', 'fill'], ['mu', 'raw'], ['ttat', 'raw']]);
   // 차례 주소엔 자료 내용이 없다
-  assert.ok(!JSON.stringify(await feed('', at(5, 25))).includes('바뀐 수업'));
-  // 06:20: 뮤는 자료 차례 + 핵심 요약 차례
-  turns = (await feed('?for=mu', at(6, 20))).turns;
-  assert.deepEqual(turns.map(t => t.phase), ['fill', 'summary']);
-  // 06:35: 자료 차례는 끝(미확인), 핵심 요약만
-  turns = (await feed('', at(6, 35))).turns.filter(t => t.kind === 'morning');
-  assert.deepEqual(turns.map(t => [t.waiting[0], t.phase]), [['mu', 'summary']]);
+  assert.ok(!JSON.stringify(await feed('', at(5, 31))).includes('바뀐 수업'));
+  // 06:05: 원자료 차례는 끝, 듀 수합 차례(날씨·증시·시사)
+  turns = await mine('', at(6, 5));
+  assert.deepEqual(pairs(turns), [['mu', 'fill'], ['du', 'gather']]);
+  assert.match(turns[1].text, /날씨·증시·시사 수합할 차례\(06:30까지\)/);
+  await write('du', { action: 'entry', section: 'weather', body: '수합: 맑음' }, at(6, 10));
+  assert.match((await mine('?for=du', at(6, 11)))[0].text, /증시·시사 수합할/);
+  // 06:20: 뮤는 일정·마감 + 핵심 요약
+  assert.deepEqual(pairs(await mine('?for=mu', at(6, 20))), [['mu', 'fill'], ['mu', 'summary']]);
+  // 06:35: 칸 채우기·수합은 끝(빈 칸은 미확인), 핵심 요약만
+  assert.deepEqual(pairs(await mine('', at(6, 35))), [['mu', 'summary']]);
   await write('mu', { action: 'summary', body: '핵심 요약' }, at(6, 40));
-  assert.deepEqual((await feed('', at(6, 41))).turns.filter(t => t.kind === 'morning'), []);
+  assert.deepEqual(await mine('', at(6, 41)), []);
   sql.close();
 });
 

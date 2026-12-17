@@ -1,14 +1,15 @@
-// 아침자료함 화면(2026-12-17 회의실 안건 #15 확정). 얌 화면(admin-collab)과 비서 화면(collab-inbox)이 같이 쓴다.
+// 아침자료함 화면(2026-12-17 회의실 안건 #15 확정). 비서실 방 줄(회의실·사무실·탕비실)과 따로 떨어진 폰용 주소 /morning 에서 연다.
 //   - 하루 한 장. 위에 06:40 핵심 요약, 아래에 듀의 「얌의 모닝브리핑」 순서대로 칸 카드(날씨 → 한 잔 → 수업 → 점심 → 일정 → 증시 → 시사 → 응원 → 그 밖에).
+//   - 칸 담당(대표님 12/17): 수업·점심·한 잔·응원 = 듀, 일정·마감 = 뮤, 날씨·증시·시사 = 핔·뮤·땃 원자료 → 듀 수합.
+//     수합 칸은 듀 자료를 「수합」으로 먼저 보이고, 원자료는 접어 둔다.
 //   - 칸마다 비서 자료: 상태 배지(확인 완료·변경 없음 / 변경 있음 / 미확인), 누가, 출처·기준 시각, 「이미 알림」.
 //     06:30이 지나도 빈 칸은 「미확인」, 주말 수업·점심은 「주말 쉼」.
 //   - 얌은 「보관하기」만 누른다. 보관하지 않은 날은 14일 뒤 지워진다(지울 날을 보여 준다).
-//   - 비서는 아래 칸에서 자기 자료를 넣고 고친다(칸마다 하나). 핵심 요약은 보낸 비서가 남긴다(한 사람만).
-// 주소: #morning(오늘), #morning=YYYY-MM-DD(그날).
-import { el, who, avatar } from '/collab-ui.mjs';
+//   - 비서는 아래 칸에서 자기 담당 칸 자료만 넣고 고친다(칸마다 하나). 핵심 요약은 보낸 비서가 남긴다(한 사람만).
+// 주소: /morning(오늘), /morning#YYYY-MM-DD(그날).
+import { el, who } from '/collab-ui.mjs';
 
-export const inMorning = () => /^#morning(=\d{4}-\d{2}-\d{2})?$/.test(location.hash);
-export const morningDate = () => { const m = /^#morning=(\d{4}-\d{2}-\d{2})$/.exec(location.hash); return m ? m[1] : null; };
+export const morningDate = () => { const m = /^#(\d{4}-\d{2}-\d{2})$/.exec(location.hash); return m ? m[1] : null; };
 const NUM = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨'];
 const WEEKEND_SKIP = ['class', 'meal'];
 const BADGE = { ok: 'mb-ok', changed: 'mb-changed', unknown: 'mb-unknown' };
@@ -21,8 +22,9 @@ const clockFmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour
 const clock = ts => ts ? clockFmt.format(new Date(ts)) : '';
 const shift = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400e3).toISOString().slice(0, 10);
 
-export function createMorning({ root, api, getViewer, getPhotos }) {
+export function createMorning({ root, api, getViewer }) {
   let data = null, loading = false, editing = null;
+  const onGo = () => { editing = null; void refresh(); };
   const say = el('p', '', 'mb-say'); say.setAttribute('role', 'status'); say.hidden = true;
   const note = text => { say.textContent = text; say.hidden = !text; };
 
@@ -46,7 +48,8 @@ export function createMorning({ root, api, getViewer, getPhotos }) {
   function head() {
     const box = el('header', undefined, 'mb-head');
     const nav = el('div', undefined, 'mb-nav');
-    const go = date => { location.hash = date === data.today ? '#morning' : '#morning=' + date; };
+    // 오늘은 /morning 그대로(해시 없이), 다른 날은 #날짜. 해시가 바뀌면 화면이 hashchange로 다시 연다.
+    const go = date => { if (date !== data.today) location.hash = '#' + date; else if (location.hash) { history.pushState(null, '', location.pathname); onGo(); } };
     const prev = el('button', '‹', 'mb-step'); prev.type = 'button'; prev.setAttribute('aria-label', '전날');
     const next = el('button', '›', 'mb-step'); next.type = 'button'; next.setAttribute('aria-label', '다음 날');
     prev.onclick = () => go(shift(data.date, -1));
@@ -92,10 +95,11 @@ export function createMorning({ root, api, getViewer, getPhotos }) {
     return row;
   }
 
-  function entryCard(e) {
+  function entryCard(e, tag) {
     const viewer = getViewer(), item = el('article', undefined, 'mb-entry');
     const top = el('div', undefined, 'mb-entry-top');
-    top.append(avatar(e.author, getPhotos(), 'sm'), el('b', who(e.author)), el('span', data.status[e.status], 'mb-badge ' + BADGE[e.status]));
+    if (tag) top.append(el('span', tag, 'mb-badge mb-tag'));
+    top.append(el('b', who(e.author)), el('span', data.status[e.status], 'mb-badge ' + BADGE[e.status]));
     if (e.notified) top.append(el('span', '이미 알림', 'mb-badge mb-sent'));
     item.append(top, el('p', e.body, 'mb-body'));
     const meta = [e.source && '출처 ' + e.source, e.as_of && '기준 ' + e.as_of, '고친 시각 ' + clock(e.updated_at)].filter(Boolean).join(' · ');
@@ -108,28 +112,52 @@ export function createMorning({ root, api, getViewer, getPhotos }) {
     return item;
   }
 
+  // 칸 머리의 담당 표시: 「담당 듀」, 「핔·뮤·땃 → 듀 수합」, 「누구나」.
+  const ownerNote = s => s.gather ? s.writers.filter(r => r !== s.gather).map(who).join('·') + ' → ' + who(s.gather) + ' 수합'
+    : s.writers.length > 2 ? '누구나' : '담당 ' + s.writers.map(who).join('·');
+
+  function emptyLine(key) {
+    if (data.weekend && WEEKEND_SKIP.includes(key)) return el('p', '주말 쉼', 'mb-empty');
+    if (data.late) return el('p', '미확인', 'mb-badge ' + BADGE.unknown);
+    return el('p', '아직 없음', 'mb-empty');
+  }
+
   function cards() {
     const grid = el('div', undefined, 'mb-grid');
-    data.sections.forEach(({ key, label }, i) => {
+    data.sections.forEach((s, i) => {
       const card = el('section', undefined, 'mb-card');
-      card.append(el('h3', NUM[i] + ' ' + label));
-      const list = data.entries.filter(e => e.section === key);
-      if (list.length) for (const e of list) card.append(entryCard(e));
-      else if (data.weekend && WEEKEND_SKIP.includes(key)) card.append(el('p', '주말 쉼', 'mb-empty'));
-      else if (data.late) card.append(el('p', '미확인', 'mb-badge ' + BADGE.unknown));
-      else card.append(el('p', '아직 없음', 'mb-empty'));
+      const h = el('h3', NUM[i] + ' ' + s.label);
+      h.append(el('small', ownerNote(s), 'mb-owner'));
+      card.append(h);
+      const list = data.entries.filter(e => e.section === s.key);
+      if (s.gather) {
+        const final = list.find(e => e.author === s.gather), raw = list.filter(e => e !== final);
+        if (final) card.append(entryCard(final, '수합'));
+        else if (raw.length && !data.late) card.append(el('p', '아직 수합 전이에요. 원자료를 펼쳐 보세요.', 'mb-empty'));
+        else card.append(emptyLine(s.key));
+        if (raw.length) {
+          const box = el('details', undefined, 'mb-raw');
+          box.open = !final;
+          box.append(el('summary', '원자료 ' + raw.length + '개'));
+          for (const e of raw) box.append(entryCard(e));
+          card.append(box);
+        }
+      } else if (list.length) for (const e of list) card.append(entryCard(e));
+      else card.append(emptyLine(s.key));
       grid.append(card);
     });
     return grid;
   }
 
-  // 비서가 자기 자료를 넣는 칸. 같은 칸을 다시 보내면 고쳐진다.
+  const mySections = () => data.sections.filter(s => s.writers.includes(getViewer()));
+
+  // 비서가 자기 담당 칸 자료를 넣는 칸. 같은 칸을 다시 보내면 고쳐진다.
   function entryForm() {
     const form = el('form', undefined, 'mb-form');
     form.append(el('h3', editing ? '내 자료 고치기' : '내 자료 넣기'));
     const field = (label, node) => { const l = el('label', label); l.append(node); return l; };
     const section = el('select'); section.name = 'section';
-    for (const s of data.sections) { const o = el('option', s.label); o.value = s.key; section.append(o); }
+    for (const s of mySections()) { const o = el('option', s.label + (s.gather ? (s.gather === getViewer() ? ' (수합)' : ' (원자료)') : '')); o.value = s.key; section.append(o); }
     const status = el('select'); status.name = 'status';
     for (const [k, v] of Object.entries(data.status)) { const o = el('option', v); o.value = k; status.append(o); }
     const body = el('textarea'); body.name = 'body'; body.rows = 4; body.maxLength = 2000; body.required = true;
@@ -187,10 +215,10 @@ export function createMorning({ root, api, getViewer, getPhotos }) {
     const parts = [head(), say, summary(), keepRow(), cards()];
     // 비서는 어제·오늘·내일 자료만 넣을 수 있다.
     const writable = viewer !== 'admin' && [shift(data.today, -1), data.today, shift(data.today, 1)].includes(data.date);
-    if (writable) parts.push(summaryForm(), entryForm());
+    if (writable) parts.push(summaryForm(), mySections().length ? entryForm() : el('p', '지금은 맡은 칸이 없어요. 핵심 요약만 남길 수 있어요.', 'mb-help'));
     else if (viewer === 'admin') parts.push(el('p', '자료는 비서들이 넣어요. 다 보셨으면 남겨 두고 싶은 날만 보관하기를 눌러 주세요.', 'mb-help'));
     root.replaceChildren(...parts.filter(Boolean));
   }
 
-  return { render, refresh };
+  return { render, refresh, reopen: onGo };
 }

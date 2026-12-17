@@ -1,0 +1,52 @@
+/* 아침자료함 따로 주소(/morning, 2026-12-17 안건 #15): 듀의 「얌의 모닝브리핑」처럼 파란 카드, 하루 한 장, 폰 화면 먼저.
+   상태 배지 색은 초록(확인)·주황(변경)·회색(미확인)·파랑(이미 알림). 기본 글꼴·버튼·폼은 admin-collab.css를 같이 쓴다. */
+body.morning-page{background:#f2f6fc}
+.morning-page main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+.morning-page .bar{background:#f2f6fc}
+.morning-page .sheet{background:#fff}
+.primary-link{display:inline-block;padding:10px 16px;border-radius:10px;background:var(--navy);color:#fff;font-weight:600;text-decoration:none}
+#morningview{padding:12px 16px 24px}
+.mb-head{margin-bottom:12px}
+.mb-nav{display:flex;gap:8px;align-items:center}
+.mb-step{min-width:44px;padding:4px 0;font-size:22px;line-height:1}
+.mb-pick{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff}
+.mb-title{margin:14px 0 6px;font-size:22px;line-height:1.35;color:var(--navy)}
+.mb-legend{display:flex;flex-wrap:wrap;gap:6px;margin:0}
+.mb-badge{display:inline-block;padding:1px 9px;border-radius:999px;font-size:13px;font-weight:700;line-height:1.7;margin:0}
+.mb-ok{background:#e3f5e8;color:#1c6b34}
+.mb-changed{background:#ffecd9;color:#a34b00}
+.mb-unknown{background:#eceef2;color:#5b606b}
+.mb-sent{background:#e1ecff;color:#1f4fa8}
+.mb-summary,.mb-card,.mb-form{background:#fff;border:1px solid #d9e4f5;border-radius:16px;padding:14px 16px;margin:12px 0}
+.mb-summary{border-color:var(--navy);box-shadow:0 1px 0 #d9e4f5}
+.mb-summary h3,.mb-card h3,.mb-form h3{margin:0 0 8px;font-size:17px;color:var(--navy)}
+.mb-body{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.mb-meta{margin:2px 0 0;font-size:13px;color:var(--sub)}
+.mb-empty{margin:0;color:var(--sub)}
+.mb-help{margin:16px 2px;color:var(--sub);font-size:15px}
+.mb-say{margin:8px 0;color:var(--red);font-weight:600}
+.mb-keep{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px;color:var(--sub);margin:4px 2px}
+.mb-keep-on{background:var(--navy);border-color:var(--navy);color:#fff}
+.mb-grid{display:grid;gap:0 12px}
+@media (min-width:640px){.mb-grid{grid-template-columns:1fr 1fr}}
+.mb-entry{padding:8px 0;border-top:1px solid var(--line)}
+.mb-entry:first-of-type{border-top:0;padding-top:0}
+.mb-entry-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.mb-fix{min-height:36px;padding:2px 12px;font-size:14px;margin-top:6px}
+.mb-form label{display:block;margin:8px 0;font-size:15px;font-weight:600}
+.mb-form textarea,.mb-form input:not([type=checkbox]),.mb-form select{display:block;width:100%;margin-top:4px;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;font-weight:400;min-height:44px}
+.mb-form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mb-form label.mb-check{display:flex;align-items:center;gap:8px;font-weight:400}
+.mb-form .mb-check input{width:20px;height:20px}
+.mb-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.mb-submit{background:var(--navy);border-color:var(--navy);color:#fff}
+.mb-clear{color:var(--red)}
+.mb-summary-form summary{cursor:pointer;font-weight:700;color:var(--navy);min-height:32px}
+.mb-summary-form form{margin-top:8px}
+.mb-summary-form textarea{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.mb-card h3{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mb-owner{font-size:13px;font-weight:600;color:var(--sub)}
+.mb-tag{background:var(--navy);color:#fff}
+.mb-raw{margin-top:8px;border-top:1px dashed #d9e4f5;padding-top:6px}
+.mb-raw summary{font-size:14px;font-weight:600;color:var(--navy);min-height:32px}
+.mb-raw .mb-entry{border-top:1px solid var(--line)}
