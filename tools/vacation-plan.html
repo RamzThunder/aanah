@@ -60,6 +60,8 @@
     }
     textarea { min-height: 78px; resize: vertical; line-height: 1.45; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    #dateFields { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+    #dateFields input { min-width: 0; }
     .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
     button {
       width: 100%;
@@ -812,18 +814,27 @@
         <option value="winter_endterm">겨울+학기말방학 (통합 배정)</option>
       </select>
 
-      <p id="combinedHint" class="hint" hidden>1월과 2월을 포함한 전체 기간을 입력하세요. 순번은 한 번만 생성하고 출력할 월은 따로 고를 수 있습니다.</p>
-      <div class="row">
+      <p id="combinedHint" class="hint" hidden>두 방학 사이의 날짜는 근무와 출력에서 자동으로 빠집니다. 순번은 두 방학을 합쳐 한 번만 생성하세요.</p>
+      <div class="row" id="dateFields">
         <div>
-          <label for="vacationStart">휴가 시작일</label>
+          <label id="startLabel" for="vacationStart">휴가 시작일</label>
           <input id="vacationStart" type="date" value="2026-07-21">
         </div>
+        <div id="winterEndField" hidden>
+          <label for="winterEnd">겨울방학 종료일</label>
+          <input id="winterEnd" type="date">
+        </div>
+        <div id="endtermStartField" hidden>
+          <label for="endtermStart">학기말방학 시작일</label>
+          <input id="endtermStart" type="date">
+        </div>
         <div>
-          <label for="vacationEnd">휴가 종료일</label>
+          <label id="endLabel" for="vacationEnd">휴가 종료일</label>
           <input id="vacationEnd" type="date" value="2026-08-17">
         </div>
       </div>
 
+      <p class="hint" hidden id="gapNote" aria-live="polite"></p>
       <label for="holidays">공휴일</label>
       <textarea id="holidays" placeholder="예: 2026-08-15 광복절&#10;8.17. 임시공휴일"></textarea>
 
@@ -855,7 +866,7 @@
       <div id="exportRange" hidden>
         <label for="exportMonth">출력 범위</label>
         <select id="exportMonth"></select>
-        <p class="hint">인쇄·PDF, 표 복사, 내려받기에 적용됩니다. 배정과 저장은 전체 기간을 유지합니다.</p>
+        <p class="hint">방학별·월별 인쇄, PDF, 표 복사, 내려받기에 적용됩니다. 배정과 저장은 전체 기간을 유지합니다.</p>
       </div>
       <button id="printBtn" class="secondary" disabled>인쇄 / PDF 저장</button>
       <button id="sideRestoreBackupBtn" class="secondary" type="button">백업 파일로 복원</button>
@@ -987,13 +998,38 @@
         vacationEnd: $("vacationEnd").value,
         holidays: $("holidays").value
       };
+      if (type === "winter_endterm") {
+        settings[type].winterEnd = $("winterEnd").value;
+        settings[type].endtermStart = $("endtermStart").value;
+      }
       writeJsonStorage(VACATION_DATE_SETTINGS_KEY, settings);
     }
 
+    function updateGapNote() {
+      const note = $("gapNote");
+      note.hidden = true;
+      if ($("vacationType").value !== "winter_endterm") return;
+      const first = parseInputDate($("winterEnd").value);
+      const last = parseInputDate($("endtermStart").value);
+      if (!first || !last || first >= last) return;
+      first.setDate(first.getDate() + 1);
+      last.setDate(last.getDate() - 1);
+      if (first > last) return;
+      note.hidden = false;
+      note.textContent = `자동 제외 기간 · ${ymd(first)} ~ ${ymd(last)}`;
+    }
+
     function applyVacationDateSettings(type) {
-      $("combinedHint").hidden = type !== "winter_endterm";
+      const combined = type === "winter_endterm";
+      for (const id of ["combinedHint", "winterEndField", "endtermStartField"]) $(id).hidden = !combined;
+      $("startLabel").textContent = combined ? "겨울방학 시작일" : "휴가 시작일";
+      $("endLabel").textContent = combined ? "학기말방학 종료일" : "휴가 종료일";
       const dates = loadVacationDateSettings();
       let settings = dates[type];
+      if (combined) {
+        $("winterEnd").value = settings?.winterEnd ?? dates.winter?.vacationEnd ?? "";
+        $("endtermStart").value = settings?.endtermStart ?? dates.endterm?.vacationStart ?? "";
+      }
       if (!settings && type === "winter_endterm" && dates.winter?.vacationStart && dates.endterm?.vacationEnd) {
         settings = {
           vacationStart: dates.winter.vacationStart,
@@ -1001,6 +1037,7 @@
           holidays: [...new Set([dates.winter.holidays, dates.endterm.holidays].filter(Boolean))].join("\n")
         };
       }
+      updateGapNote();
       if (!settings) return;
       if (settings.vacationStart) $("vacationStart").value = settings.vacationStart;
       if (settings.vacationEnd) $("vacationEnd").value = settings.vacationEnd;
@@ -1116,7 +1153,7 @@
     function saveManualUnavailable(map) {
       // 월별 설정을 저장할 때 다른 달의 수동 제외일도 남겨 통합표에서 다시 사용한다.
       const saved = loadManualUnavailable();
-      const keys = new Set(eachDay(latestState.vacationStart, latestState.vacationEnd).map(ymd));
+      const keys = new Set(planDays(latestState).map(ymd));
       for (const days of saved.values()) for (const key of keys) days.delete(key);
       const raw = {};
       for (const [name, byDay] of mergeUnavailableByName(saved, map)) {
@@ -1130,8 +1167,8 @@
       writeJsonStorage(MANUAL_UNAVAILABLE_KEY, raw);
     }
 
-    function januarySettings(start, end, staff) {
-      const year = eachDay(start, end).find(day => day.getMonth() === 0)?.getFullYear();
+    function januarySettings(start, end, staff, periods) {
+      const year = planDays({ vacationStart: start, vacationEnd: end, periods }).find(day => day.getMonth() === 0)?.getFullYear();
       const saved = readJsonStorage(JANUARY_KEY, {})[year];
       const names = new Set(staff.filter(person => Array.isArray(saved) && saved.includes(person.name)).map(person => person.name));
       return { year, names };
@@ -1154,10 +1191,10 @@
       writeJsonStorage(SEMESTER_EXCLUSION_KEY, raw);
     }
 
-    function buildSemesterExclusionUnavailable(namesSet, vacationStart, vacationEnd) {
+    function buildSemesterExclusionUnavailable(namesSet, vacationStart, vacationEnd, periods) {
       const byName = new Map();
       if (!namesSet || !namesSet.size) return byName;
-      const days = eachDay(vacationStart, vacationEnd).map(ymd);
+      const days = planDays({ vacationStart, vacationEnd, periods }).map(ymd);
       for (const name of namesSet) {
         const dayMap = new Map();
         for (const key of days) dayMap.set(key, new Set(["all"]));
@@ -1208,7 +1245,7 @@
         raw.byVacation.winter_endterm ??= {};
       }
       const separate = raw.byVacation?.[latestState.vacationType];
-      for (const day of eachDay(latestState.vacationStart, latestState.vacationEnd)) {
+      for (const day of planDays(latestState)) {
         const key = ymd(day);
         if (combined || (separate && key in separate)) separate[key] = currentRaw[key] || {};
         else if (currentRaw[key]) raw[key] = currentRaw[key];
@@ -1320,6 +1357,7 @@
         savedAt: new Date().toISOString(),
         start: ymd(latestState.vacationStart),
         end: ymd(latestState.vacationEnd),
+        periods: latestState.periods?.map(part => ({ type: part.type, start: ymd(part.start), end: ymd(part.end) })),
         teachersPerDay: latestState.teachersPerDay,
         nextNo: latestState.nextStaff?.no || null,
         nextName: latestState.nextStaff?.name || "",
@@ -1575,6 +1613,25 @@
       return days;
     }
 
+    function combinedPeriods(start, winterEnd, endtermStart, end) {
+      if (!winterEnd || !endtermStart) throw new Error("겨울방학 종료일과 학기말방학 시작일을 입력하세요.");
+      if (start > winterEnd || endtermStart > end) throw new Error("각 방학의 종료일은 시작일과 같거나 늦어야 합니다.");
+      if (winterEnd >= endtermStart) throw new Error("학기말방학 시작일은 겨울방학 종료일 다음 날부터 선택할 수 있습니다.");
+      return [{ type: "winter", start, end: winterEnd }, { type: "endterm", start: endtermStart, end }];
+    }
+
+    function planDays({ vacationStart, vacationEnd, periods }) {
+      return periods ? periods.flatMap(part => eachDay(part.start, part.end)) : eachDay(vacationStart, vacationEnd);
+    }
+
+    function matchesOpenPlan(state) {
+      return state.vacationType === $("vacationType").value &&
+        sameDay(state.vacationStart, parseInputDate($("vacationStart").value)) &&
+        sameDay(state.vacationEnd, parseInputDate($("vacationEnd").value)) &&
+        (!state.periods || (sameDay(state.periods[0].end, parseInputDate($("winterEnd").value)) &&
+          sameDay(state.periods[1].start, parseInputDate($("endtermStart").value))));
+    }
+
     function parseHolidays(text, baseYear) {
       const holidays = new Map();
       for (const rawLine of String(text || "").split(/\r?\n/)) {
@@ -1786,15 +1843,10 @@
       return "종일";
     }
 
-    function splitExclusionsFor(type, start, end) {
-      if (type !== "winter_endterm") return new Map();
-      const settings = loadVacationDateSettings();
+    function splitExclusionsFor(periods) {
       const result = new Map();
-      for (const part of ["winter", "endterm"]) {
-        const from = parseInputDate(settings[part]?.vacationStart);
-        const to = parseInputDate(settings[part]?.vacationEnd);
-        const days = eachDay(start, end).filter(day => from && to
-          ? day >= from && day <= to : (day.getMonth() === 1) === (part === "endterm"));
+      for (const { type: part, start, end } of periods || []) {
+        const days = eachDay(start, end);
         for (const name of loadSemesterExclusions(part)) {
           if (!result.has(name)) result.set(name, new Map());
           for (const day of days) result.get(name).set(ymd(day), new Set(["all"]));
@@ -1808,7 +1860,8 @@
       const semesterOverlay = buildSemesterExclusionUnavailable(
         latestState.semesterExcludedNames,
         latestState.vacationStart,
-        latestState.vacationEnd
+        latestState.vacationEnd,
+        latestState.periods
       );
       const effectiveManual = mergeUnavailableByName(latestState.manualUnavailableByName, semesterOverlay, latestState.splitExclusions);
       latestState.unavailableByDay = mergeUnavailableByDay(
@@ -1831,7 +1884,16 @@
       }
     }
 
-    function activityNotesByDay(activities, vacationStart, vacationEnd, holidays) {
+    function activityNotesByDay(activities, vacationStart, vacationEnd, holidays, periods) {
+      if (periods) {
+        const combined = new Map();
+        for (const part of periods) {
+          const notes = activityNotesByDay(activities, part.start, part.end, new Map());
+          for (const [key, lines] of notes) combined.set(key, lines);
+        }
+        for (const [key, name] of holidays) combined.set(key, [...(combined.get(key) || []), "․ " + name]);
+        return combined;
+      }
       const notes = new Map();
       for (const act of activities) {
         if (!act.start || !act.end) continue;
@@ -1888,9 +1950,9 @@
       return { assignments, counts, nextStaff: staff[nextIndex] || null };
     }
 
-    function emptyAssignments(vacationStart, vacationEnd, teachersPerDay) {
+    function emptyAssignments(vacationStart, vacationEnd, teachersPerDay, periods) {
       const assignments = new Map();
-      for (const day of eachDay(vacationStart, vacationEnd)) {
+      for (const day of planDays({ vacationStart, vacationEnd, periods })) {
         assignments.set(ymd(day), Array(Number(teachersPerDay) || 1).fill(null));
       }
       return assignments;
@@ -1923,8 +1985,8 @@
       return true;
     }
 
-    function combinedRotation(staff, unavailable, perDay, start, end, holidays, existing, pinned, januaryNames, previousCounts) {
-      const assignments = emptyAssignments(start, end, perDay);
+    function combinedRotation(staff, unavailable, perDay, start, end, holidays, existing, pinned, januaryNames, previousCounts, periods) {
+      const assignments = emptyAssignments(start, end, perDay, periods);
       const slots = [];
       const finish = [];
       const fixedJanuary = new Set();
@@ -1937,9 +1999,8 @@
       }
 
       let total = 0;
-      for (const day of eachDay(start, end)) {
-        const key = ymd(day);
-        const people = assignments.get(key);
+      for (const [key, people] of assignments) {
+        const day = parseYmd(key);
         for (const index of pinned.get(key) || []) {
           const fixed = existing.get(key)?.[index];
           if (!fixed) continue;
@@ -2154,15 +2215,16 @@
       else latestState.pinnedSlots.delete(key);
     }
 
-    function buildState({ staff, activities, sourceActivities, sourceUnavailableByDay, manualUnavailableByName, semesterExcludedNames, unavailableByDay, assignments, pinnedSlots, vacationType, vacationStart, vacationEnd, holidays, nextStaff, teachersPerDay }) {
+    function buildState({ staff, activities, sourceActivities, sourceUnavailableByDay, manualUnavailableByName, semesterExcludedNames, unavailableByDay, assignments, pinnedSlots, vacationType, vacationStart, vacationEnd, holidays, nextStaff, teachersPerDay, periods }) {
       return {
         staff,
+        periods,
         activities,
         sourceActivities: sourceActivities || activities,
         sourceUnavailableByDay: cloneUnavailableByDay(sourceUnavailableByDay),
         manualUnavailableByName,
         semesterExcludedNames: semesterExcludedNames || new Set(),
-        january: januarySettings(vacationStart, vacationEnd, staff),
+        january: januarySettings(vacationStart, vacationEnd, staff, periods),
         unavailableByDay,
         assignments: cloneAssignments(assignments),
         pinnedSlots: clonePinnedSlots(pinnedSlots),
@@ -2181,25 +2243,29 @@
     }
 
     function configureExportRange(state) {
-      const months = new Set(eachDay(state.vacationStart, state.vacationEnd).map(monthKey));
+      const months = new Set(planDays(state).map(monthKey));
       const select = $("exportMonth");
       select.replaceChildren(new Option("전체 기간", ""));
+      for (const part of state.periods || []) {
+        select.add(new Option(`${VACATION_LABELS[part.type]} (${part.start.getMonth() + 1}/${part.start.getDate()} ~ ${part.end.getMonth() + 1}/${part.end.getDate()})`, part.type));
+      }
       for (const key of months) {
         const [year, month] = key.split("-");
         select.add(new Option(`${year}년 ${month}월`, key));
       }
       select.value = "";
-      $("exportRange").hidden = months.size < 2;
+      $("exportRange").hidden = !state.periods && months.size < 2;
     }
 
-    function exportPayload(state, month = "") {
-      const days = eachDay(state.vacationStart, state.vacationEnd).filter(day => !month || monthKey(day) === month);
+    function exportPayload(state, range = "") {
+      const part = state.periods?.find(part => part.type === range);
+      const days = part ? eachDay(part.start, part.end) : planDays(state).filter(day => !range || monthKey(day) === range);
       if (!days.length) return null;
       const assignments = new Map(days.map(day => [ymd(day), state.assignments.get(ymd(day)) || []]));
       return {
-        ...state, assignments, counts: countsFromAssignments(state.staff, assignments),
+        ...state, days, assignments, counts: countsFromAssignments(state.staff, assignments),
         vacationStart: days[0], vacationEnd: days.at(-1),
-        nextStaff: month ? null : state.nextStaff,
+        nextStaff: range ? null : state.nextStaff,
         planStart: state.vacationStart, planEnd: state.vacationEnd
       };
     }
@@ -2210,7 +2276,8 @@
 
     function exportName(title) {
       const range = $("exportMonth").value;
-      return `${VACATION_LABELS[latestState.vacationType]}_${range ? range + "월_" : ""}${title}`;
+      const label = VACATION_LABELS[range] || VACATION_LABELS[latestState.vacationType] + (range ? "_" + range + "월" : "");
+      return `${label}_${title}`;
     }
 
     function slotLabel(index, teachersPerDay) {
@@ -2321,8 +2388,8 @@
     }
 
     function renderPlanner(state) {
-      const notesByDay = activityNotesByDay(state.activities, state.vacationStart, state.vacationEnd, state.holidays);
-      const cards = eachDay(state.vacationStart, state.vacationEnd).map((day) => {
+      const notesByDay = activityNotesByDay(state.activities, state.vacationStart, state.vacationEnd, state.holidays, state.periods);
+      const cards = planDays(state).map((day) => {
         const key = ymd(day);
         const notes = (notesByDay.get(key) || []).map(escapeHtml).join("<br>");
         const people = state.assignments.get(key) || [];
@@ -2448,7 +2515,8 @@
       const slotLabels = slotCount === 2 ? ["오전", "오후"] : [""];
       const query = norm(latestState.filter || "");
       const selected = query && latestState.staff.some((person) => person.name === query) ? query : "";
-      const rows = start && end ? eachDay(start, end).map((day) => {
+      const periods = record.periods?.map(part => ({ start: parseYmd(part.start), end: parseYmd(part.end) }));
+      const rows = start && end ? planDays({ vacationStart: start, vacationEnd: end, periods }).map((day) => {
         const key = ymd(day);
         const weekend = day.getDay() === 0 || day.getDay() === 6;
         const slots = record.assignments[key] || {};
@@ -2471,6 +2539,7 @@
     }
 
     function vacationTarget(state) {
+      if (state.periods) return state.periods.map(part => `${VACATION_LABELS[part.type]} (${ymd(part.start)} ~ ${ymd(part.end)})`).join(" · ");
       return `${VACATION_LABELS[state.vacationType]} (${ymd(state.vacationStart)} ~ ${ymd(state.vacationEnd)})`;
     }
 
@@ -2605,7 +2674,7 @@
         `<option value="${escapeAttr(person.name)}"${person.name === selectedName ? " selected" : ""}>${person.no}. ${escapeHtml(person.name)} (${escapeHtml(person.role || "-")})</option>`
       ).join("");
       const slotKeys = Number(state.teachersPerDay) === 2 ? ["am", "pm"] : ["all"];
-      const checks = eachDay(state.vacationStart, state.vacationEnd).map((day) => {
+      const checks = planDays(state).map((day) => {
         const key = ymd(day);
         const slots = selectedDays.get(key) || new Set();
         const slotChecks = slotKeys.map((slot) => {
@@ -2638,7 +2707,7 @@
           <button id="closeManualUnavailableBtn" class="secondary dialog-close-btn" type="button">닫기</button>
         </div>
         <div class="dialog-actions-top">
-          ${eachDay(state.vacationStart, state.vacationEnd).some(day => day.getMonth() === 1) ? '<button id="selectFebruaryBtn" class="secondary" type="button">2월 전체 선택</button>' : ""}
+          ${planDays(state).some(day => day.getMonth() === 1) ? '<button id="selectFebruaryBtn" class="secondary" type="button">2월 전체 선택</button>' : ""}
           <button id="selectAllManualUnavailableBtn" class="secondary" type="button">전체 선택</button>
           <button id="clearManualUnavailableBtn" class="secondary" type="button">선택 교직원 제외일 지우기</button>
           <button id="semesterExcludeBtn" class="secondary${isSemesterExcluded ? " danger-toggle" : ""}" type="button">${isSemesterExcluded ? `이번 학기(${shortLabel}) 제외 해제` : `이번 학기(${shortLabel}) 근무 제외`}</button>
@@ -2785,7 +2854,7 @@
     function assignmentSlotsForName(name) {
       if (!latestState) return [];
       const slots = [];
-      for (const day of eachDay(latestState.vacationStart, latestState.vacationEnd)) {
+      for (const day of planDays(latestState)) {
         const key = ymd(day);
         for (const [index, person] of (latestState.assignments.get(key) || []).entries()) {
           if (personName(person) !== name) continue;
@@ -2893,9 +2962,7 @@
 
     function regenerateCurrentAssignments() {
       if (!latestState) return;
-      if (latestState.vacationType !== $("vacationType").value ||
-          !sameDay(latestState.vacationStart, parseInputDate($("vacationStart").value)) ||
-          !sameDay(latestState.vacationEnd, parseInputDate($("vacationEnd").value))) {
+      if (!matchesOpenPlan(latestState)) {
         setStatus("변경한 방학과 날짜로 ‘계획서 생성’을 먼저 눌러 주세요.", true);
         return;
       }
@@ -2918,7 +2985,8 @@
         latestState.assignments,
         latestState.pinnedSlots,
         latestState.january.names,
-        previousCounts
+        previousCounts,
+        latestState.periods
       );
       const pending = new Set(latestState.january.names);
       for (const [key, people] of assignments) {
@@ -3031,7 +3099,7 @@
 
     function clearVacationRotation(state) {
       const { vacationType: type, vacationStart, vacationEnd, teachersPerDay } = state;
-      const days = eachDay(vacationStart, vacationEnd).map(ymd);
+      const days = planDays(state).map(ymd);
       const records = loadVacationRecords();
       const settings = loadVacationDateSettings();
       const overlaps = new Map();
@@ -3067,7 +3135,9 @@
       const recordStart = parseYmd(record?.start);
       const recordEnd = parseYmd(record?.end);
       if (record && !(recordStart && recordStart > vacationEnd || recordEnd && recordEnd < vacationStart)) {
-        for (const key of days) {
+        // 이전 버전의 연속 기간 표에 남은 정상수업일도 통합 근무 횟수에서 뺀다.
+        const recordDays = state.periods ? eachDay(vacationStart, vacationEnd).map(ymd) : days;
+        for (const key of recordDays) {
           delete record.assignments?.[key];
           delete record.pinnedAssignments?.[key];
         }
@@ -3079,7 +3149,7 @@
         }
         writeJsonStorage(VACATION_RECORDS_KEY, records);
       }
-      state.assignments = emptyAssignments(vacationStart, vacationEnd, teachersPerDay);
+      state.assignments = emptyAssignments(vacationStart, vacationEnd, teachersPerDay, state.periods);
       state.pinnedSlots.clear();
       state.nextStaff = null;
       state.nextQueueNames = [];
@@ -3087,9 +3157,7 @@
 
     function clearCurrentRotation() {
       if (!latestState) return;
-      if ($("vacationType").value !== latestState.vacationType ||
-          !sameDay(parseInputDate($("vacationStart").value), latestState.vacationStart) ||
-          !sameDay(parseInputDate($("vacationEnd").value), latestState.vacationEnd)) {
+      if (!matchesOpenPlan(latestState)) {
         window.alert("선택한 방학이나 날짜가 열린 표와 다릅니다. ‘계획서 생성’으로 해당 표를 먼저 열어 주세요.");
         return;
       }
@@ -3286,9 +3354,9 @@
       if (options.toast) showToast(options.toast);
     }
 
-    function renderMainTable({ activities, assignments, vacationStart, vacationEnd, holidays, teachersPerDay, planStart, planEnd }) {
-      const notesByDay = activityNotesByDay(activities, planStart || vacationStart, planEnd || vacationEnd, holidays);
-      const mainRows = eachDay(vacationStart, vacationEnd).map((day) => {
+    function renderMainTable({ activities, assignments, vacationStart, vacationEnd, holidays, teachersPerDay, planStart, planEnd, periods, days = eachDay(vacationStart, vacationEnd) }) {
+      const notesByDay = activityNotesByDay(activities, planStart || vacationStart, planEnd || vacationEnd, holidays, periods);
+      const mainRows = days.map((day) => {
         const key = ymd(day);
         const notes = (notesByDay.get(key) || []).map(escapeHtml).join("<br>");
         const teachers = formattedAssignmentNames(assignments, key, teachersPerDay).join(", ");
@@ -3302,9 +3370,9 @@
       </table>`;
     }
 
-    function renderStaffSummary({ staff, counts, assignments, unavailableByDay, vacationStart, vacationEnd, nextStaff, teachersPerDay }, appView = false) {
+    function renderStaffSummary({ staff, counts, assignments, unavailableByDay, vacationStart, vacationEnd, nextStaff, teachersPerDay, days = eachDay(vacationStart, vacationEnd) }, appView = false) {
       const assignedDaysByName = new Map(staff.map((person) => [person.name, []]));
-      for (const day of eachDay(vacationStart, vacationEnd)) {
+      for (const day of days) {
         const key = ymd(day);
         for (const [index, person] of (assignments.get(key) || []).entries()) {
           const name = personName(person);
@@ -3314,7 +3382,7 @@
         }
       }
       const unavailableByName = new Map(staff.map((person) => [person.name, []]));
-      for (const day of eachDay(vacationStart, vacationEnd)) {
+      for (const day of days) {
         const key = ymd(day);
         for (const [name, slots] of (unavailableByDay.get(key) || new Map()).entries()) {
           const label = formatUnavailableSlots(slots, teachersPerDay);
@@ -3422,6 +3490,11 @@
           setStatus("휴가 시작일과 종료일을 확인하세요.", true);
           return;
         }
+        const vacationType = $("vacationType").value;
+        const periods = vacationType === "winter_endterm" ? combinedPeriods(vacationStart,
+          parseInputDate($("winterEnd").value), parseInputDate($("endtermStart").value), vacationEnd) : null;
+        const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
+        const assignments = emptyAssignments(vacationStart, vacationEnd, teachersPerDay, periods);
         saveSettings();
         setStatus(xlsxFile || staffFile ? "파일을 읽는 중입니다..." : "브라우저 저장 자료를 불러오는 중입니다...");
         const [xlsxRows, hwpxRows] = await Promise.all([
@@ -3440,7 +3513,6 @@
         // 지난 배정에 남아 있던 교사가 아닌 직원도 다시 불러오지 않는다.
         const excludedNames = new Set(excludedNonTeachers.map((person) => person.name));
         const rotationStaff = $("includeAdmin").checked ? allStaff : allStaff.filter((person) => !isAdmin(person));
-        const vacationType = $("vacationType").value;
         const holidays = parseHolidays($("holidays").value, vacationStart);
         const { activities: sourceActivities, unavailable } = splitSections(xlsxRows, vacationStart);
         const manualActivities = buildManualActivities(vacationType, vacationStart);
@@ -3450,18 +3522,20 @@
         // 같은 날짜에 대해 있으면 그 값이 우선하도록 한다 (mergeUnavailableByDay가 파일 값을 대체함).
         const sourceUnavailableByDay = buildUnavailableByDay(unavailable, staffNames, vacationStart, vacationEnd);
         const manualUnavailableByName = normalizeManualUnavailable(loadManualUnavailable(), allStaff, vacationStart, vacationEnd);
+        for (const map of [holidays, sourceUnavailableByDay, ...manualUnavailableByName.values()]) {
+          for (const key of map.keys()) if (!assignments.has(key)) map.delete(key);
+        }
         const semesterExcludedNames = loadSemesterExclusions(vacationType);
-        const semesterOverlay = buildSemesterExclusionUnavailable(semesterExcludedNames, vacationStart, vacationEnd);
-        const splitExclusions = splitExclusionsFor(vacationType, vacationStart, vacationEnd);
+        const semesterOverlay = buildSemesterExclusionUnavailable(semesterExcludedNames, vacationStart, vacationEnd, periods);
+        const splitExclusions = splitExclusionsFor(periods);
         const effectiveManualUnavailableByName = mergeUnavailableByName(manualUnavailableByName, semesterOverlay, splitExclusions);
         const unavailableByDay = mergeUnavailableByDay(sourceUnavailableByDay, effectiveManualUnavailableByName, vacationStart, vacationEnd);
-        const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
-        const assignments = emptyAssignments(vacationStart, vacationEnd, teachersPerDay);
         // 지난번에 생성/저장된 전체 순번(스냅샷)을 먼저 복원한 뒤, 실제로 고정(핀)된 자리는 그 위에 덮어써서
         // "계획서 생성"만 눌러도 지난 배정 내용이 그대로 다시 뜨도록 한다.
         const savedSnapshot = loadAssignmentsSnapshot(allStaff, vacationStart, vacationEnd, teachersPerDay);
         // 주말·공휴일로 지정된 날은 지난 배정(스냅샷·고정 근무)을 불러오지 않는다. 공휴일을 새로 적고 생성하면 그날 근무자가 빠진다.
         const isOffDay = (key) => {
+          if (!assignments.has(key)) return true;
           const [y, m, d] = key.split("-").map(Number);
           const dow = new Date(y, m - 1, d).getDay();
           return dow === 0 || dow === 6 || holidays.has(key);
@@ -3509,7 +3583,8 @@
           vacationEnd,
           holidays,
           nextStaff,
-          teachersPerDay
+          teachersPerDay,
+          periods
         });
         latestState.splitExclusions = splitExclusions;
         configureExportRange(latestState);
@@ -3655,13 +3730,14 @@
         payload.activities,
         payload.planStart,
         payload.planEnd,
-        payload.holidays
+        payload.holidays,
+        payload.periods
       );
       const isTwoPerDay = Number(payload.teachersPerDay) === 2;
       const rows = [isTwoPerDay
         ? ["월/일", "요일", "교육 활동 계획", "오전", "오후"]
         : ["월/일", "요일", "교육 활동 계획", "근무교사"]];
-      for (const day of eachDay(payload.vacationStart, payload.vacationEnd)) {
+      for (const day of payload.days) {
         const key = ymd(day);
         const dateCell = `${day.getMonth() + 1}/${day.getDate()}`;
         const weekdayCell = WEEKDAYS_KO[day.getDay()];
@@ -3754,9 +3830,10 @@
       }
     }
     $("clearSwapHistoryBtn")?.addEventListener("click", clearSwapHistory);
-    ["vacationType", "vacationStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "excludeNonTeachers"].forEach((id) => {
+    ["vacationType", "vacationStart", "winterEnd", "endtermStart", "vacationEnd", "holidays", "startNo", "teachersPerDay", "includeAdmin", "excludeNonTeachers"].forEach((id) => {
       const input = $(id);
       input?.addEventListener(id === "holidays" ? "input" : "change", () => {
+        if (id === "winterEnd" || id === "endtermStart") updateGapNote();
         if (id === "vacationType") applyVacationDateSettings($("vacationType").value);
         saveSettings();
         if (id === "vacationType") renderSwapHistory();
