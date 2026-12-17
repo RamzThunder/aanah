@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPair, jwtVerify, SignJWT } from 'jose';
+import { generateKeyPair, SignJWT } from 'jose';
+import { jwtVerify } from './functions/_vendor/jose-runtime.mjs';
 import { accessEnabled, validOwner } from './functions/api/_owner-access.js';
 import { isAdmin } from './functions/api/_lib.js';
 import { onRequest as middleware } from './functions/_middleware.js';
