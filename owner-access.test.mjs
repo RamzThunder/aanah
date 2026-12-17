@@ -10,6 +10,7 @@ import { onRequest as ownerCollab } from './functions/api/owner/collab.js';
 
 const env = {
   ANAH_OWNER_ACCESS:'1', ANAH_ACCESS_ISSUER:'https://example-team.cloudflareaccess.com',
+  ANAH_OWNER_ACCESS_HOST:'aanah.example.test', ANAH_OWNER_BACKUP_EMAIL:'backup@example.test',
   ANAH_ACCESS_AUD:'synthetic-audience', ANAH_OWNER_EMAIL:'owner@example.test', ADMIN_PASSWORD:'synthetic-legacy',
 };
 const origin = 'https://aanah.example.test';
@@ -23,6 +24,8 @@ const header = async changes => ({'Cf-Access-Jwt-Assertion':await tokenFor(chang
 
 test('requires valid signed app assertion for the configured account', async () => {
   assert.equal(await validOwner(request('/admin',await header()),env,verify),true);
+  assert.equal(await validOwner(request('/admin',await header({email:env.ANAH_OWNER_BACKUP_EMAIL})),env,verify),true);
+  assert.equal(await validOwner(request('/admin',await header({email:env.ANAH_OWNER_BACKUP_EMAIL})),{...env,ANAH_OWNER_EMAIL:''},verify),false);
   for (const changes of [{email:'other@example.test'},{aud:'different'},{type:'org'},{lifetime:'1s ago'}])
     assert.equal(await validOwner(request('/admin',await header(changes)),env,verify),false);
   assert.equal(await validOwner(request('/admin',await header()),{...env,ANAH_ACCESS_AUD:''},verify),false);
@@ -48,4 +51,11 @@ test('owner session and private collab entry reject unsigned access',async () =>
   assert.deepEqual(await (await session({request:request('/api/owner/session'),env:{}})).json(),{mode:'password'});
   assert.equal((await session({request:request('/api/owner/session'),env})).status,401);
   assert.equal((await ownerCollab({request:request('/api/owner/collab'),env})).status,401);
+});
+
+test('shared preview variables leave other hosts in legacy mode', async () => {
+  const other = new Request('https://other.example.test/api/owner/session');
+  assert.equal(accessEnabled(env,other),false);
+  assert.deepEqual(await (await session({request:other,env})).json(),{mode:'password'});
+  assert.equal(await validOwner(other,env,verify),false);
 });

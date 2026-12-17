@@ -51,7 +51,7 @@ export const sha256 = async value => hex(await crypto.subtle.digest('SHA-256', t
 
 // 길이가 같은 해시끼리 비교해서 비밀번호 길이·내용이 응답 시간으로 새지 않게 한다.
 export async function isAdmin(request, env) {
-  if (accessEnabled(env)) return validOwner(request, env);
+  if (accessEnabled(env, request)) return validOwner(request, env);
   if (!env.ADMIN_PASSWORD) return false;
   const given = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const [a, b] = await Promise.all([sha256(given), sha256(env.ADMIN_PASSWORD)]);

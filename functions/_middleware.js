@@ -82,7 +82,7 @@ export async function onRequest({ request, env, next }) {
   if (HIDDEN_PATHS.some(path => url.pathname.toLowerCase() === path.toLowerCase())) {
     return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
   }
-  if (/^\/admin(?:-collab)?(?:\.html|\/)?$/.test(url.pathname) && accessEnabled(env)) {
+  if (/^\/admin(?:-collab)?(?:\.html|\/)?$/.test(url.pathname) && accessEnabled(env, request)) {
     if (!(await validOwner(request, env))) return new Response('관리자 Google 로그인이 필요해요.', { status: 403, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } });
     const response = new Response(await next());
     response.headers.set('Cache-Control', 'private, no-store');

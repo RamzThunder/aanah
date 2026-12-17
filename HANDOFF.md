@@ -230,9 +230,9 @@ npx wrangler pages dev . --port 8799 --d1 DB=image-test --binding ADMIN_PASSWORD
 
 ## 관리실 Google 로그인 (비서실 안건 #11)
 
-- 기본 모드는 기존 로그인입니다. `ANAH_OWNER_ACCESS=1`을 배포 환경에 넣어야 전환되며, 나머지 설정이 빠지면 비밀번호로 조용히 돌아가지 않고 관리자 접근을 막습니다. Preview부터 켜고 Production은 검증 후에만 켜세요.
+- 기본 모드는 기존 로그인입니다. `ANAH_OWNER_ACCESS=1`을 배포 환경에 넣어야 전환되며, 나머지 설정이 빠지면 비밀번호로 조용히 돌아가지 않고 관리자 접근을 막습니다. 공유 Preview 설정에는 `ANAH_OWNER_ACCESS_HOST`를 실험 브랜치의 정확한 호스트로 제한하세요. Production은 검증 후에만 켜세요.
 - Zero Trust Free에서 Google을 로그인 방식으로 연결하고, 자체 호스팅 Access 앱을 **관리자 전용 경로**에만 적용합니다. `/admin`, `/admin-collab`의 별칭, `/api/owner/*`, `/api/admin/requests`, `/api/admin/bank`, `/api/admin/audio-review`, `/api/admin/images/*`가 대상입니다. 관리자 화면과 API가 같은 Access 앱의 AUD를 사용해야 합니다. 학생 퀴즈, 공개 요청 접수, 그리고 비서 인증을 사용하는 기존 `/api/admin/collab`·별도 요청함 확인 경로에는 Access를 씌우지 않습니다.
-- `ANAH_ACCESS_ISSUER`는 Access 팀 주소(예: `https://example-team.cloudflareaccess.com`), `ANAH_ACCESS_AUD`는 해당 앱의 Audience, `ANAH_OWNER_EMAIL`은 관리실을 열 정확한 Google 이메일입니다. 환경 변수 값은 저장소에 넣지 않습니다. Google 로그인 설정용 클라이언트 비밀 값도 Cloudflare 설정에만 넣습니다.
+- `ANAH_ACCESS_ISSUER`는 Access 팀 주소(예: `https://example-team.cloudflareaccess.com`), `ANAH_ACCESS_AUD`는 해당 앱의 Audience, `ANAH_OWNER_EMAIL`은 기본 관리자 Google 이메일이고, `ANAH_OWNER_BACKUP_EMAIL`은 선택할 수 있는 예비 관리자 이메일입니다. Access 정책에서도 같은 두 주소만 허용합니다. 환경 변수 값은 저장소에 넣지 않습니다. Google 로그인 설정용 클라이언트 비밀 값도 Cloudflare 설정에만 넣습니다.
 - 앱은 매 관리자 요청에서 서명(Cloudflare 공개키), 발급자·앱·만료·이메일을 확인합니다. 관리자 쓰기는 같은 사이트에서 시작한 요청만 허용합니다. 켜진 환경의 레거시 비밀번호는 관리자 인증용으로 허용하지 않지만, 공개 접수 해싱이 이 비밀 값을 아직 쓰므로 Pages의 `ADMIN_PASSWORD` 설정은 삭제하지 마세요.
 - Google 계정 복구 이메일과 Cloudflare 대시보드 복구 수단을 따로 준비합니다. 복구 이메일은 평소 관리실 입장권이 아니며 이 초기 변경에서 추가 허용 계정을 두지 않습니다. 학교 등 공용 기기는 로그인 상태를 남기지 않습니다.
 - Preview 확인: 지정 Google 계정으로 관리실·비서실 관리자 화면을 열고, 다시 열었을 때 비밀번호를 요구하지 않는지 확인. 테스트용 요청/곡으로 조회·수정, 요청 첨부와 탕비실 사진 표시, 로그아웃을 확인. 다른 계정에는 관리자 화면·API가 열리지 않는지 확인. 학생 퀴즈·공개 제출·기존 비서 연결과 요청 확인 자동화를 별도로 확인. 배포 별칭에서 신뢰할 수 있는 Access 인증 없이 관리자 동작을 허용하지 않는지 점검. 문제가 있으면 해당 환경을 기존 배포와 설정으로 되돌리고 운영에는 반영하지 않습니다.
