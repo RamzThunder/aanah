@@ -1,4 +1,5 @@
 import { isAdmin, json, sha256 } from '../_lib.js';
+import { accessEnabled } from '../_owner-access.js';
 import { accessSchema, agentSummary, browserActor, manageAgent, manageBrowser, redeemBrowser, runnerActor } from '../_collab-browser.js';
 import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-rounds.js';
 import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
@@ -27,9 +28,10 @@ const idKey = s => typeof s === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(s);
 const validId = id => Number.isSafeInteger(id) && id > 0;
 
 async function actor(request, env) {
+  if (accessEnabled(env) && new URL(request.url).pathname === '/api/owner/collab' && await isAdmin(request, env)) return 'admin';
   const token = /^Bearer ([^\s]+)$/i.exec(request.headers.get('authorization') || '')?.[1];
   if (!token || token.length > 512) return null;
-  if (await isAdmin(request, env)) return 'admin';
+  if (!accessEnabled(env) && await isAdmin(request, env)) return 'admin';
   const digest = await sha256(token);
   let result = null, matches = 0;
   for (const key of AGENTS) {

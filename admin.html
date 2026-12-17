@@ -229,6 +229,7 @@
 </main>
 <script type="module">
 // 퀴즈가 쓰는 기본 문제은행과 검증 함수를 먼저 불러온 뒤 화면을 연결한다.
+import {adminHeaders, ownerLoginMode} from '/admin-login.mjs';
 import {createRequestImages} from '/admin-request-images.mjs';
 import { BANK as STATIC_BANK } from '/intro-quiz/bank.mjs';
 import {audioEdits, fetchAudioStarts, publishedBank} from '/intro-quiz/live-bank.mjs';
@@ -240,11 +241,12 @@ const KINDS = { bug: '오류 신고', idea: '기능 제안', song: '곡 신청',
 const STATUSES = { new: '새 요청', seen: '확인함', approval: '승인 대기', discussion: '비서실 논의 중', done: '반영함', hold: '보류' };
 const KEY = 'aanah-admin-key';
 const $ = s => document.querySelector(s);
+let loginMode = 'pending';
 let requests = [], kindFilter = 'all', statusFilter = 'open';
 
 async function api(method, body, query = '') {
   const res = await fetch('/api/admin/requests' + query, {
-    method, headers: { authorization: 'Bearer ' + sessionStorage.getItem(KEY), 'content-type': 'application/json' },
+    method, headers: { ...adminHeaders(), 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
   const out = await res.json().catch(() => ({}));
@@ -253,10 +255,19 @@ async function api(method, body, query = '') {
   return out;
 }
 
-function showLogin(message = '') { $('#app').hidden = true; $('#login').hidden = false; $('#loginError').textContent = message; $('#password').focus(); }
+function showLogin(message = '') {
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  $('#loginError').textContent = message;
+  const legacy = loginMode === 'password';
+  $('#password').disabled = !legacy;
+  $('#password').hidden = !legacy;
+  for (const button of $('#login').querySelectorAll('button')) { button.disabled = !legacy; button.hidden = !legacy; }
+  if (legacy) $('#password').focus();
+}
 
-$('#login').onsubmit = e => { e.preventDefault(); sessionStorage.setItem(KEY, $('#password').value); load(); };
-$('#logout').onclick = () => { requestImages.reset(); sessionStorage.removeItem(KEY); showLogin(); };
+$('#login').onsubmit = e => { e.preventDefault(); if (loginMode !== 'password') return; sessionStorage.setItem(KEY, $('#password').value); load(); };
+$('#logout').onclick = () => { requestImages.reset(); sessionStorage.removeItem(KEY); if (loginMode === 'access') location.assign('/cdn-cgi/access/logout'); else showLogin(); };
 $('#refresh').onclick = () => load();
 
 async function load() {
@@ -287,7 +298,7 @@ let drafts = new Map(), selected = new Set(), editing = null;
 
 async function bankApi(method, body, query = '') {
   const res = await fetch('/api/admin/bank' + query, {
-    method, headers: { authorization: 'Bearer ' + sessionStorage.getItem(KEY), 'content-type': 'application/json' },
+    method, headers: { ...adminHeaders(), 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
   });
   const out = await res.json().catch(() => ({}));
@@ -598,7 +609,11 @@ const audioReview = createAudioReview({
   refresh: loadBank,
   closeEditor: () => $('#editDialog').close(),
 });
-if (sessionStorage.getItem(KEY)) load(); else showLogin();
+ownerLoginMode().then(mode => {
+  loginMode = mode;
+  if (mode === 'access') { sessionStorage.removeItem(KEY); void load(); }
+  else if (sessionStorage.getItem(KEY)) void load(); else showLogin();
+}).catch(error => { showLogin(error.message); });
 </script>
 </body>
 </html>

@@ -5,6 +5,8 @@
 //   비밀 값    ADMIN_PASSWORD      /admin 관리 페이지 비밀번호
 //   (선택)     TURNSTILE_SITE_KEY / TURNSTILE_SECRET  로봇 확인. 둘 다 있을 때만 켜진다.
 
+import { accessEnabled, validOwner } from './_owner-access.js';
+
 export const KINDS = { bug: '오류 신고', idea: '기능 제안', song: '곡 신청', etc: '기타' };
 export const STATUSES = { new: '새 요청', seen: '확인함', approval: '승인 대기', discussion: '비서실 논의 중', done: '반영함', hold: '보류' };
 
@@ -49,6 +51,7 @@ export const sha256 = async value => hex(await crypto.subtle.digest('SHA-256', t
 
 // 길이가 같은 해시끼리 비교해서 비밀번호 길이·내용이 응답 시간으로 새지 않게 한다.
 export async function isAdmin(request, env) {
+  if (accessEnabled(env)) return validOwner(request, env);
   if (!env.ADMIN_PASSWORD) return false;
   const given = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const [a, b] = await Promise.all([sha256(given), sha256(env.ADMIN_PASSWORD)]);

@@ -1,3 +1,4 @@
+import {adminHeaders} from '../admin-login.mjs';
 import {BANK_EDITS} from './bank-edits.mjs';
 import {AUDIO_REVIEW} from './audio-review-data.mjs';
 import {reviewStatus} from './audio-review.mjs';
@@ -63,7 +64,7 @@ export function createAudioReview({getSong, getDraft, getPublished, openEditor, 
     busy = true; $('#audioApply').disabled = true; $('#audioApply').textContent = '반영 중…';
     try {
       const response = await fetch('/api/admin/audio-review', {
-        method: 'POST', headers: {'content-type': 'application/json', authorization: `Bearer ${sessionStorage.getItem('aanah-admin-key')}`},
+        method: 'POST', headers: {'content-type': 'application/json', ...adminHeaders()},
         body: JSON.stringify({id: opened.id, start, expectedVideo, expectedStart: currentStart}),
       });
       const data = await response.json();

@@ -1,3 +1,4 @@
+import {adminHeaders} from './admin-login.mjs';
 export function createRequestImages() {
   const dialog = document.querySelector('#requestImageDialog'), large = document.querySelector('#requestImageLarge');
   const urls = new Set(); let generation = 0;
@@ -19,7 +20,7 @@ export function createRequestImages() {
         const pending = [];
         try {
           for (const [index, image] of request.images.entries()) {
-            const response = await fetch(`/api/admin/images/${image.id}`, {headers: {authorization: `Bearer ${sessionStorage.getItem('aanah-admin-key')}`}, cache: 'no-store'});
+            const response = await fetch(`/api/admin/images/${image.id}`, {headers: adminHeaders(), cache: 'no-store'});
             if (!response.ok) throw new Error(response.status === 401 ? '로그인이 만료됐어요. 다시 로그인해 주세요.' : '사진을 불러오지 못했어요. 다시 눌러 주세요.');
             const blob = await response.blob();
             if (version !== generation || !item.isConnected) return;
