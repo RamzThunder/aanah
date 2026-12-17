@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPair, SignJWT } from 'jose';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { jwtVerify } from './functions/_vendor/jose-runtime.mjs';
 import { accessEnabled, validOwner } from './functions/api/_owner-access.js';
 import { isAdmin } from './functions/api/_lib.js';
@@ -58,4 +58,32 @@ test('shared preview variables leave other hosts in legacy mode', async () => {
   assert.equal(accessEnabled(env,other),false);
   assert.deepEqual(await (await session({request:other,env})).json(),{mode:'password'});
   assert.equal(await validOwner(other,env,verify),false);
+});
+
+test('authenticated admin routes preserve HTML, redirects, and HEAD while disabling caching', async t => {
+  const jwk = await exportJWK(publicKey);
+  const keyFetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(String(url), env.ANAH_ACCESS_ISSUER + '/cdn-cgi/access/certs');
+    return Response.json({ keys: [{ ...jwk, alg: 'RS256', use: 'sig' }] });
+  });
+  const headers = await header();
+  const html = '<!doctype html><title>Admin</title>';
+  for (const path of ['/admin', '/admin-collab']) {
+    const result = await middleware({request:request(path,headers),env,next:async () =>
+      new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}})});
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('Content-Type'),'text/html; charset=utf-8');
+    assert.equal(result.headers.get('Cache-Control'),'private, no-store');
+    assert.equal(await result.text(),html);
+  }
+  const redirect = await middleware({request:request('/admin.html',headers),env,next:async () =>
+    new Response(null,{status:308,headers:{Location:'/admin'}})});
+  assert.equal(redirect.status,308);
+  assert.equal(redirect.headers.get('Location'),'/admin');
+  assert.equal(redirect.body,null);
+  const head = await middleware({request:request('/admin',headers,'HEAD'),env,next:async () =>
+    new Response(null,{headers:{'Content-Type':'text/html','Content-Length':String(html.length)}})});
+  assert.equal(head.body,null);
+  assert.equal(head.headers.get('Content-Length'),String(html.length));
+  assert.equal(keyFetch.mock.callCount(),1);
 });
