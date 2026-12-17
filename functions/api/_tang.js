@@ -232,8 +232,17 @@ function node(r, ex, viewer) {
 
 // 타임라인: 맨 위 글(최신순 30개)마다 답글 타래를 나무 모양(replies 안에 replies)으로 붙여 준다.
 // post=번호: 그 글이 든 타래 하나(focus = 그 글). saved=1: 내가 북마크한 글·답글을 하나씩(타래 없이).
-export async function loadTimeline(DB, viewer, { before, saved, post } = {}) {
+export const TANG_RECENT_MAX = 5;
+export async function loadTimeline(DB, viewer, { before, saved, post, recent } = {}) {
   const now = Date.now();
+  // 최근 맨 위 글 몇 개만, 답글 없이(맥락 확인용). 답글 수(reply_count)는 같이 준다.
+  if (recent) {
+    const { results } = await DB.prepare('SELECT ' + ITEM + ' FROM tang_posts p LEFT JOIN tang_links l ON l.post_id=p.id WHERE l.post_id IS NULL ORDER BY p.id DESC LIMIT ?')
+      .bind(Math.min(recent, TANG_RECENT_MAX)).all();
+    const ids = results.map(r => r.id);
+    const ex = ids.length ? await extras(DB, viewer, qs(ids), ids, results) : null;
+    return { posts: ex ? results.map(r => node(r, ex, viewer)) : [], next_before: null, focus: null, recent: true };
+  }
   if (saved) {
     const args = [viewer]; let cond = '';
     if (before) { cond = ' AND p.id<?'; args.push(before); }

@@ -6,7 +6,8 @@ import { AGENTS } from '/collab-roster.mjs';
 //   - 비서는 나를 부른 호출에만 한 번 답한다. 담당이면 「같이 검토」로 2명까지 부탁하고, 검토가 모이면 결론을 쓴다.
 //   - 입력 줄은 화면 아래 고정이고, 휴대폰 자판이 올라오면 그 위로 따라 올라간다.
 import { el, who, avatar } from '/collab-ui.mjs';
-import { mentionPicker, richBody, inOffice } from '/tang-ui.mjs';
+import { mentionPicker, richBody, inOffice, openCall } from '/tang-ui.mjs';
+import { focusView } from '/office-focus.mjs';
 
 export const OFFICE_NOTICE = '여기는 회의실이 아닙니다. @로 부른 비서만 답합니다.';
 export const OFFICE_HELP = '일하다 바로 부르는 곳이에요. @이름으로 맡기거나 같이 검토를 요청해 주세요. 비서는 자기 확인 때에 답해요.';
@@ -52,7 +53,7 @@ export function seenText(msg, seen) {
 
 export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   let messages = [], mine = [], seen = {}, next = null, loading = false, again = false, loaded = false;
-  let quote = null, callId = null, reviewing = false, stick = true;
+  let quote = null, callId = null, reviewing = false, stick = true, focus = null;
   const head = el('div', undefined, 'of-head');
   const themeBox = el('label', undefined, 'of-theme');
   const themePick = el('select'); themePick.setAttribute('aria-label', '사무실 테마');
@@ -200,6 +201,12 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
     const viewer = getViewer(), photos = getPhotos();
     if (!viewer) return;
     const nodes = [];
+    if (focus) {
+      const note = el('p', undefined, 'of-day of-focus');
+      const all = el('a', '전체 대화 보기'); all.href = '#office';
+      note.append('이 호출만 보여요 · ', all);
+      nodes.push(note);
+    }
     if (!messages.length) nodes.push(el('p', loaded ? '아직 대화가 없어요. ' + (viewer === 'admin' ? '@이름으로 비서를 불러 보세요.' : '얌이 @로 부르면 여기서 답해요.') : '불러오는 중이에요.', 'empty of-empty'));
     messages.forEach((m, i) => {
       const prev = messages[i - 1], nextMsg = messages[i + 1];
@@ -220,6 +227,18 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
     try {
       const near = innerHeight + scrollY >= document.documentElement.scrollHeight - 120;
       const keep = document.documentElement.scrollHeight - scrollY;
+      const want = prepend ? null : openCall();
+      if (want) {
+        // 호출 하나 보기: 대화 전체(60개)를 그리지 않는다.
+        const data = await api(null, '&call=' + want);
+        if (openCall() !== want) return;
+        ({ messages, mine } = focusView(data, getViewer()));
+        focus = want; next = null; stick = true; loaded = true;
+        if (inOffice()) render();
+        return;
+      }
+      if (focus && prepend) return;
+      focus = null;
       const data = await api(null, prepend && next ? '&before=' + next : '');
       messages = prepend ? [...data.messages, ...messages] : data.messages;
       if (!prepend) { mine = data.mine || []; seen = data.seen || {}; next = data.next_before; } else next = data.next_before;

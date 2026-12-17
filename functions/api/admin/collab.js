@@ -5,7 +5,7 @@ import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-roun
 import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 import { exportCollab, importCollab } from '../_collab-transfer.js';
-import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives } from '../_tang.js';
+import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
 import { loadCallContext, loadOffice, officeSchema, officeWrite } from '../_office.js';
 
 import { AGENTS } from '../../../collab-roster.mjs';
@@ -120,7 +120,10 @@ async function handle(context) {
         if (raw !== null && !validId(before)) return fail('잘못된 페이지 번호예요.');
         const rawPost = url.searchParams.get('post'), post = rawPost === null ? null : Number(rawPost);
         if (rawPost !== null && !validId(post)) return fail('잘못된 글 번호예요.');
-        return ok({ viewer, ...(await loadTimeline(DB, viewer, { before, post, saved: url.searchParams.get('saved') === '1' })) });
+        // recent=N: 최근 맨 위 글 N개만(답글 타래 없이). 맥락이 꼭 필요할 때만, 최대 5개(2026-12-17 얌 확정).
+        const rawRecent = url.searchParams.get('recent'), recent = rawRecent === null ? null : Number(rawRecent);
+        if (rawRecent !== null && !(Number.isInteger(recent) && recent >= 1 && recent <= TANG_RECENT_MAX)) return fail('최근 글은 1~' + TANG_RECENT_MAX + '개까지 볼 수 있어요.');
+        return ok({ viewer, ...(await loadTimeline(DB, viewer, { before, post, recent, saved: url.searchParams.get('saved') === '1' })) });
       }
       // 사진 4장(장당 250KB, base64로 늘어난 크기)까지 받는다.
       const input = await readInput(request, 1600 * 1024);
@@ -170,6 +173,14 @@ async function handle(context) {
         where += (where ? ' AND ' : 'WHERE ') + 'EXISTS (SELECT 1 FROM json_each(t.assignees) WHERE value=?)';
         bindings.push(roleScope.role);
       }
+      // ?topic=번호: 차례인 안건 하나만(회의실 토큰 절약, 2026-12-17 확정). 멤버 카드·확정 목록은 빼고 준다.
+      const rawTopic = query.get('topic'), single = rawTopic !== null;
+      if (single) {
+        const topicId = Number(rawTopic);
+        if (!validId(topicId)) return fail('잘못된 안건 번호예요.');
+        where += ' AND t.id=?';
+        bindings.push(topicId);
+      }
       const rawBefore = query.get('before');
       if (rawBefore !== null) {
         const before = Number(rawBefore);
@@ -195,6 +206,11 @@ async function handle(context) {
         return { ...t, project: 'lit-war', assignees, waiting: round ? round.waiting : [], replies: thread, round,
           status: t.decision ? 'decided' : round?.phase === 'complete' ? 'review' : round ? 'waiting' : 'ready' };
       });
+      // &rounds=current: 지난 라운드는 접는다(권고안·얌 답만 남기고 초안·검토 글은 개수만).
+      if (query.get('rounds') === 'current') {
+        for (const t of topics) for (const r of t.round?.rounds.slice(0, -1) || []) { r.entries_count = r.entries.length; r.entries = []; }
+      }
+      if (single) return ok({ viewer, topics, folded: query.get('rounds') === 'current' });
       const body = { viewer, topics, members: await loadMembers(DB), next_before: results.length > shown.length ? shown.at(-1).id : null };
       // 얌이 확정한 안건은 참가하지 않은 비서(새로 온 멤버 포함)도 공통 안내로 본다. 휴지통에 있는 글은 뺀다.
       if (!roleScope?.topic_id) {
