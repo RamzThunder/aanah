@@ -7,7 +7,7 @@ const script = html.split("<script>")[1].split("</script>")[0];
 const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
   script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
-  "\nreturn { initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
+  "\nreturn { clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -130,4 +130,59 @@ test("1월 선택은 검색과 드라이브 복원 후 유지하며 다른 해�
   assert.doesNotMatch(roster, /data-jan-name="나"/);
   const july = app.januarySettings(new Date(2027, 6, 1), new Date(2027, 6, 30), staff);
   assert.doesNotMatch(app.renderRoster(staff, "", new Map(), new Set(), "summer", july), /data-jan-name/);
+});
+
+function resetFixture() {
+  const day = "2027-1-4";
+  const summerDay = "2026-7-20";
+  const winter = { start: day, end: day, assignments: { [day]: { 0: staff[1] } }, nextNo: 3 };
+  const combined = { start: day, end: "2027-2-5", assignments: { [day]: { 0: staff[2] } },
+    pinnedAssignments: { [day]: { 0: staff[2] } } };
+  const records = { summer, winter, winter_endterm: combined };
+  const dates = { [summerDay]: { 0: staff[0] }, [day]: { 0: staff[1] } };
+  const input = { value: "winter" };
+  const store = new Map();
+  const app = setup({ getElementById: () => input }, {
+    getItem: key => store.get(key), setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key)
+  }, {});
+  const data = { vacationRecords: records, assignmentsSnapshot: dates, pinnedAssignments: dates,
+    januaryPriority: { 2027: ["나"] }, manualUnavailable: { 가: { [day]: ["am"] } },
+    semesterExclusion: { winter: ["라"] }, swapHistory: { winter: [{ personA: "나" }] } };
+  app.driveApply(data);
+  const state = { vacationType: "winter", vacationStart: new Date(2027, 0, 4), vacationEnd: new Date(2027, 0, 4),
+    teachersPerDay: 2, assignments: new Map([[day, [staff[1]]]]), pinnedSlots: new Map([[day, new Set([0])]]),
+    nextStaff: staff[2], nextQueueNames: names(staff) };
+  return { app, state, input, day, data, summerDay };
+}
+
+test("이번 방학 순번을 지우면 고정·저장 배정과 집계만 비워지고 다른 방학과 설정은 유지된다", () => {
+  const { app, state, day, data, summerDay } = resetFixture();
+  app.clearVacationRotation(state);
+  assert.deepEqual(state.assignments.get(day), [null, null]);
+  assert.equal(state.pinnedSlots.size, 0);
+  assert.equal(state.nextStaff, null);
+  assert.deepEqual(state.nextQueueNames, []);
+  const saved = app.driveBuild();
+  assert.equal(saved.vacationRecords.winter, undefined);
+  assert.deepEqual(saved.vacationRecords.summer, summer);
+  for (const key of ["manualUnavailable", "semesterExclusion", "januaryPriority", "swapHistory"]) {
+    assert.deepEqual(saved[key], data[key]);
+  }
+  for (const key of ["assignmentsSnapshot", "pinnedAssignments"]) {
+    assert.deepEqual(saved[key][summerDay], data[key][summerDay]);
+  }
+  assert.deepEqual(names(app.initialRotation(staff, "winter").queue), ["나", "라", "가", "다"]);
+});
+
+test("같은 날짜의 통합 방학 배정과 고정은 복원 후에도 유지되고 지운 겨울방학은 비어 있다", () => {
+  const { app, state, day, input } = resetFixture();
+  app.clearVacationRotation(state);
+  app.driveApply(app.driveBuild());
+  const args = [staff, state.vacationStart, state.vacationEnd, 2];
+  assert.equal(app.loadAssignmentsSnapshot(...args).size, 0);
+  assert.equal(app.loadPinnedAssignments(...args).pinnedSlots.size, 0);
+  input.value = "winter_endterm";
+  assert.equal(app.loadAssignmentsSnapshot(...args).get(day)[0].name, "다");
+  assert.equal(app.loadPinnedAssignments(...args).assignments.get(day)[0].name, "다");
 });
