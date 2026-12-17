@@ -358,7 +358,11 @@ test('one fixed agent link connects the browser to every topic that agent joins'
   assert.ok(!pikView.topics.some(t=>t.id===c));
   assert.deepEqual(pikView.decisions.map(x=>[x.id,x.title,x.decision]),[[c,'안건 c','탕비실 주제는 골고루']]);
   const feed2=await (await turns({env,request:new Request(origin+'/api/collab-turns?for=pik')})).json();
-  assert.equal(feed2.guide.decisions.count,1);
+  assert.equal(feed2.decisions.count,1);
+  // 차례가 없으면 말투 안내는 빼서 짧게 준다(?guide=1 이면 늘 준다).
+  assert.equal(feed2.guide,undefined);
+  const feed3=await (await turns({env,request:new Request(origin+'/api/collab-turns?for=pik&guide=1')})).json();
+  assert.equal(feed3.guide.decisions.count,1);
   assert.ok(!JSON.stringify(feed2).includes('골고루'));
   sql.close();
 });

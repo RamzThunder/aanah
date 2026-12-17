@@ -43,9 +43,11 @@ function lockIcon() {
   box.append(body);
   return box;
 }
-// 주소: #tang 은 타임라인, #tang=번호 는 그 글 하나.
+// 주소: #tang 은 타임라인, #tang=번호 는 그 글 하나, #tang=recent 는 최근 맨 위 글 5개만(답글 없이, 맥락 확인용).
 export const inTang = () => location.hash === '#tang' || location.hash.startsWith('#tang=');
 const openPost = () => { const m = /^#tang=(\d+)$/.exec(location.hash); return m ? Number(m[1]) : null; };
+const openRecent = () => location.hash === '#tang=recent';
+export const TANG_RECENT = 5;
 
 // 트위터처럼 "방금 · 5분 · 3시간", 하루가 지나면 "12월 13일", 해가 바뀌면 "2025년 12월 13일".
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'numeric', day: 'numeric' });
@@ -328,7 +330,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     if (text) {
       const box = richBody(text);
       // X처럼 글을 누르면 그 글 하나 보기로 간다(위로는 이어진 답글, 아래로는 그 글에 달린 답글).
-      if (!single) { box.classList.add('tw-open'); box.onclick = () => { location.hash = 'tang=' + post.id; }; }
+      if (!single || single === 'recent') { box.classList.add('tw-open'); box.onclick = () => { location.hash = 'tang=' + post.id; }; }
       main.append(box);
     }
     if (post.photos?.length) main.append(photoGrid(post));
@@ -431,7 +433,7 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   // 타임라인 | 북마크 전환. 글 하나 보기(#tang=번호)에서는 "타임라인으로"만 보인다.
   function viewTabs() {
     const nav = el('nav', undefined, 'tabs tw-tabs'); nav.setAttribute('aria-label', '탕비실 보기');
-    if (openPost()) {
+    if (openPost() || openRecent()) {
       const back = el('button', '← 타임라인으로'); back.type = 'button';
       back.onclick = () => { location.hash = 'tang'; };
       nav.append(back); return nav;
@@ -447,15 +449,18 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
   function render() {
     const viewer = getViewer(), photos = getPhotos();
     if (!viewer) return;
-    if (single !== openPost()) { single = openPost(); posts = []; next = null; void refresh(); }
+    const want = openPost() ?? (openRecent() ? 'recent' : null);
+    if (single !== want) { single = want; posts = []; next = null; void refresh(); }
+    const recent = single === 'recent';
     const list = el('div', undefined, 'tw-list');
-    if (!posts.length) list.append(el('p', loading ? '불러오는 중이에요.' : single ? '그 글을 찾지 못했어요. 지워졌을 수 있어요.' : view === 'saved' ? '북마크한 글이 없어요. 글 아래 북마크 표시를 누르면 여기 모여요(나만 보여요).' : '아직 글이 없어요. 첫 한마디를 남겨 보세요.', 'empty'));
-    for (const p of posts) list.append(single ? postView(p, viewer, photos) : view === 'saved' ? card(p, viewer, photos) : timelineThread(p, viewer, photos));
+    if (!posts.length) list.append(el('p', loading ? '불러오는 중이에요.' : recent ? '아직 글이 없어요.' : single ? '그 글을 찾지 못했어요. 지워졌을 수 있어요.' : view === 'saved' ? '북마크한 글이 없어요. 글 아래 북마크 표시를 누르면 여기 모여요(나만 보여요).' : '아직 글이 없어요. 첫 한마디를 남겨 보세요.', 'empty'));
+    for (const p of posts) list.append(recent || view === 'saved' ? card(p, viewer, photos) : single ? postView(p, viewer, photos) : timelineThread(p, viewer, photos));
     const more = el('button', '이전 글 더 보기', 'more'); more.type = 'button'; more.hidden = !next;
     more.onclick = () => void refresh(true);
     const mine = viewer === 'admin' ? 0 : posts.filter(p => p.waiting?.includes(viewer)).length;
     const lead = el('p', viewer === 'admin'
       ? '얌과 ' + agentNames() + '만 보는 비공개 타임라인이에요. 답글에도 하트·북마크·공유가 되고, 답글에 또 답글을 달 수 있어요. X 글 주소를 붙이면 인용 카드로 저장돼요(탕비실 안에서만 보여요).'
+      : recent ? '최근 글 ' + TANG_RECENT + '개만 답글 없이 보여요. 글을 누르면 그 타래가 열려요.'
       : mine ? '내 차례인 타래가 ' + mine + '개 있어요. 얌 새 글엔 하트와 글 내용에 닿는 한 줄을, 나를 부른 답글엔 그 답글에 답을 남겨 주세요.' : '지금은 내 차례인 글이 없어요. 편하게 떠들어도 돼요.', 'tw-lead');
     const face = viewer + (photos?.[viewer] || '');
     if (draftFor !== face) { draft = composer(viewer); draftFor = face; }
@@ -471,15 +476,15 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     if (loading) { if (!append) again = true; return; }
     loading = true;
     try {
-      const want = openPost(), mode = view;
-      const params = (want ? '&post=' + want : mode === 'saved' ? '&saved=1' : '') + (append && next ? '&before=' + next : '');
+      const want = openPost(), recent = !want && openRecent(), mode = view;
+      const params = (want ? '&post=' + want : recent ? '&recent=' + TANG_RECENT : mode === 'saved' ? '&saved=1' : '') + (append && next ? '&before=' + next : '');
       const data = await api(null, params);
-      if (want !== openPost() || mode !== view) return; // 보는 화면이 그 사이 바뀌었다
+      if (want !== openPost() || recent !== (!openPost() && openRecent()) || mode !== view) return; // 보는 화면이 그 사이 바뀌었다
       posts = append ? [...posts, ...data.posts] : data.posts;
       focusId = want ? data.focus ?? want : null;
       next = want ? null : data.next_before;
       const viewer = getViewer();
-      if (!want && mode === 'all') onBadge?.(viewer && viewer !== 'admin' ? posts.filter(p => p.waiting?.includes(viewer)).length : 0);
+      if (!want && !recent && mode === 'all') onBadge?.(viewer && viewer !== 'admin' ? posts.filter(p => p.waiting?.includes(viewer)).length : 0);
     } catch (error) { say(error.message); }
     finally {
       loading = false;
@@ -492,7 +497,9 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
 
 // 회의실 | 사무실 | 탕비실 전환 줄(2026-12-17 안건 #14: 게시판 → 회의실, 새 단톡방 사무실). 회의실 글 주소(#t=번호)는 그대로.
 // 사무실은 주소 #office, 탕비실은 #tang 으로 연다.
-export const inOffice = () => location.hash === '#office';
+// #office=호출번호 는 그 호출 하나만(부른 말·인용·앞뒤 몇 개) 보는 가벼운 화면이다(2026-12-17 토큰 절약 확정).
+export const inOffice = () => /^#office(=\d+)?$/.test(location.hash);
+export const openCall = () => { const m = /^#office=(\d+)$/.exec(location.hash); return m ? Number(m[1]) : null; };
 export function roomTabs() {
   const nav = el('nav', undefined, 'rooms');
   nav.setAttribute('aria-label', '방 고르기');
