@@ -14,7 +14,7 @@ const MAX_BODY = 2000, MAX_REVIEWERS = 2, POLL = 15000, GROUP_GAP = 5 * 60000;
 const KIND = { answer: '답변', 'review-ask': '같이 검토 요청', review: '검토', conclusion: '결론' };
 const STATUS = { waiting: '호출 대기', done: '답변 완료', closed: '닫힘' };
 // 화면 테마(2026-12-17 대표님 부탁): 이 브라우저에만 저장하고 서버에는 안 보낸다. 엑셀은 단톡방을 시트처럼 보이게 하는 위장 테마.
-export const THEMES = [['kakao', '기본'], ['pink', '딸기'], ['mint', '민트'], ['dark', '다크'], ['excel', '엑셀']];
+export const THEMES = [['kakao', '기본'], ['blue', '파랑'], ['dark', '다크'], ['excel', '엑셀']];
 const THEME_KEY = 'aanah-office-theme';
 export const savedTheme = () => { try { const t = localStorage.getItem(THEME_KEY); return THEMES.some(([id]) => id === t) ? t : 'kakao'; } catch { return 'kakao'; } };
 function applyTheme(root, theme) {

@@ -322,9 +322,8 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .of-review-row legend{font-size:.82rem;color:#444;font-weight:600}
 .of-review-row label{min-height:36px;margin-right:10px}
 
-/* 사무실 테마(이 브라우저에만 저장). 색 테마(기본·딸기·민트)는 흰 배경에 포인트색(내 말풍선·전송·안내·결론 표시)만 바꾸고, 엑셀은 시트처럼 보이게 모양까지 바꾼다. */
-#officeview.of-theme-pink{--of-mine:#ffd6e1;--of-accent:#d9466f;--of-soft:#fff0f4}
-#officeview.of-theme-mint{--of-mine:#cdf1e2;--of-accent:#16946b;--of-soft:#ebf8f2}
+/* 사무실 테마(이 브라우저에만 저장). 색 테마(기본·파랑)는 흰 배경에 포인트색(내 말풍선·전송·안내·결론 표시)만 바꾸고, 엑셀은 시트처럼 보이게 모양까지 바꾼다. */
+#officeview.of-theme-blue{--of-mine:#d9e8ff;--of-accent:#2563d9;--of-soft:#eef4ff}
 #officeview.of-theme-dark{--of-bg:#1e2227;--of-other:#353a41;--of-mine:#e8c430;--of-ink:#f1f1f1;--of-name:#c9ced4;--of-meta:#9aa3ad;--of-day:rgba(255,255,255,.14);--of-bar-bg:#2a2e34;--of-field:#3a3f46;--of-accent:#e8c430;--of-soft:rgba(232,196,48,.15);--of-day-ink:#c9ced4}
 #officeview.of-theme-dark .of-send{color:#1d1d1f}
 #officeview.of-theme-dark .of-head{background:#2a2e34;color:#f1f1f1;border-bottom-color:#3a3f46}
@@ -335,7 +334,7 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 #officeview.of-theme-dark .of-right .of-quote{color:#333;background:rgba(0,0,0,.06)}
 #officeview.of-theme-dark .of-link{color:#9cc2ff}
 /* 엑셀: 흰 격자, 열 머리글 A~J, 행 번호, 네모 칸, 맑은 고딕 작은 글씨. 프사·말꼬리·노란색은 숨긴다. */
-#officeview.of-theme-excel{--of-bg:#fff;--of-other:#fff;--of-mine:#fff;--of-ink:#000;--of-name:#000;--of-meta:#595959;--of-bar-bg:#f3f3f3;--of-field:#fff;--xl-line:#d4d4d4;--xl-head:#efefef;font-family:Calibri,'Malgun Gothic','맑은 고딕',Arial,sans-serif;counter-reset:xlrow;background-image:linear-gradient(var(--xl-line) 1px,transparent 1px),linear-gradient(90deg,var(--xl-line) 1px,transparent 1px);background-size:96px 22px}
+#officeview.of-theme-excel{--of-bg:#fff;--of-other:#fff;--of-mine:#fff;--of-ink:#000;--of-name:#000;--of-meta:#595959;--of-bar-bg:#f3f3f3;--of-field:#fff;--xl-line:#d4d4d4;--xl-head:#efefef;font-family:Calibri,'Malgun Gothic','맑은 고딕',Arial,sans-serif;counter-reset:xlrow;--xl-col:calc((100% - 36px) / 10);background-color:#fff;background-image:linear-gradient(90deg,var(--xl-head) 36px,#c6c6c6 36px,#c6c6c6 37px,transparent 37px),linear-gradient(90deg,var(--xl-line) 1px,transparent 1px),linear-gradient(var(--xl-line) 1px,transparent 1px);background-size:100% 100%,var(--xl-col) 100%,100% 22px;background-position:0 0,36px 0,0 0;background-repeat:no-repeat,repeat-x,repeat}
 #officeview.of-theme-excel .of-head{padding:4px 8px;border-bottom:1px solid #c6c6c6;background:#fff;gap:6px}
 #officeview.of-theme-excel .of-fx{display:block;flex:none;padding:0 8px;border-right:1px solid #c6c6c6;color:#6b6b6b;font-style:italic;font-family:'Times New Roman',serif}
 #officeview.of-theme-excel .of-notice{font-weight:400;color:#000;font-size:.86rem}
@@ -343,7 +342,7 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 #officeview.of-theme-excel .of-xl-cols{display:grid;grid-template-columns:36px repeat(10,1fr);position:sticky;top:var(--bar);z-index:5;background:var(--xl-head);border-bottom:1px solid #c6c6c6}
 #officeview.of-theme-excel .of-xl-cols span{border-right:1px solid #c6c6c6;text-align:center;font-size:.74rem;color:#444;line-height:20px}
 #officeview.of-theme-excel .of-list{gap:0;padding:0}
-#officeview.of-theme-excel .of-row,#officeview.of-theme-excel .of-day{counter-increment:xlrow;position:relative;margin:0;padding-left:44px;min-height:22px;border-bottom:1px solid var(--xl-line);background:#fff}
+#officeview.of-theme-excel .of-row,#officeview.of-theme-excel .of-day{counter-increment:xlrow;position:relative;margin:0;padding-left:44px;min-height:22px;border-bottom:1px solid var(--xl-line);background-color:#fff;background-image:linear-gradient(90deg,var(--xl-line) 1px,transparent 1px);background-size:calc((100% - 36px) / 10) 100%;background-position:36px 0;background-repeat:repeat-x}
 #officeview.of-theme-excel .of-row::before,#officeview.of-theme-excel .of-day::before{content:counter(xlrow);position:absolute;left:0;top:0;bottom:-1px;width:36px;background:var(--xl-head);border-right:1px solid #c6c6c6;border-bottom:1px solid #c6c6c6;font-size:.72rem;color:#444;text-align:center;line-height:22px}
 #officeview.of-theme-excel .of-row.of-first{margin-top:0}
 #officeview.of-theme-excel .of-right{justify-content:flex-start}
@@ -364,3 +363,11 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 #officeview.of-theme-excel .of-bar{border-top:1px solid #c6c6c6}
 #officeview.of-theme-excel .of-input textarea{border-radius:0;border-color:#c6c6c6;font-size:.9rem}
 #officeview.of-theme-excel .of-send{border-radius:0;background:#217346;border-color:#217346}
+/* 엑셀: 입력 줄·더 보기·빈 화면도 시트와 한 덩어리로(넓은 화면에서도 가운데 상자 없이 끝까지, 시트 탭 줄처럼). */
+#officeview.of-theme-excel .of-bar{left:0;right:0;width:auto;transform:none;background:#f3f3f3;border-top:1px solid #c6c6c6;padding-left:44px}
+#officeview.of-theme-excel .of-older,#officeview.of-theme-excel .of-empty{margin:0;padding:2px 6px 2px 44px;border-radius:0;border:0;border-bottom:1px solid var(--xl-line);background:transparent;text-align:left;font-size:.8rem;color:#595959;min-height:22px}
+#officeview.of-theme-excel .of-bubble,#officeview.of-theme-excel .of-right .of-bubble{border:0}
+#officeview.of-theme-excel .of-bubble{background:#fff}
+#officeview.of-theme-excel .of-right .of-bubble{background:#e2efda}
+#officeview.of-theme-excel .of-quote{background:#f2f2f2}
+#officeview.of-theme-excel .of-theme select{border-radius:0}
