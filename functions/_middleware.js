@@ -2,6 +2,8 @@
 // 주소창은 aanah.fyi 그대로 유지된다. 실행 범위는 _routes.json에서 정한다.
 // 새 도구를 연결하려면 PREFIXES와 _routes.json 두 곳에 경로를 추가하면 된다.
 
+import { accessEnabled, validOwner } from './api/_owner-access.js';
+
 const UPSTREAM = 'https://ramzthunder.github.io';
 const PREFIXES = ['/forClass', '/dida-releases'];
 
@@ -75,10 +77,17 @@ const DROP_RESPONSE_HEADERS = ['set-cookie', 'via', 'x-github-request-id', 'x-fa
 // 저장소에만 두는 내부 문서. 사이트에서는 없는 페이지처럼 404로 답한다. 숨길 파일은 _routes.json include에도 추가한다.
 const HIDDEN_PATHS = ['/HANDOFF.md'];
 
-export async function onRequest({ request, next }) {
+export async function onRequest({ request, env, next }) {
   const url = new URL(request.url);
   if (HIDDEN_PATHS.some(path => url.pathname.toLowerCase() === path.toLowerCase())) {
     return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+  if (/^\/admin(?:-collab)?(?:\.html|\/)?$/.test(url.pathname) && accessEnabled(env, request)) {
+    if (!(await validOwner(request, env))) return new Response('관리자 Google 로그인이 필요해요.', { status: 403, headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' } });
+    const page = await next();
+    const response = new Response(page.body, page);
+    response.headers.set('Cache-Control', 'private, no-store');
+    return response;
   }
   const matched = PREFIXES.some(p => url.pathname === p || url.pathname.startsWith(p + '/'));
   const localSticker = /^\/jjirashy\/jjirasi_sticker_maker(\.html)?$/.test(url.pathname);

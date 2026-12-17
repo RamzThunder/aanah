@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/forClass", "/forClass/*", "/jjirashy", "/jjirashy/*", "/dida-releases", "/dida-releases/*", "/download/*", "/api/*", "/HANDOFF.md"],
+  "include": ["/forClass", "/forClass/*", "/jjirashy", "/jjirashy/*", "/dida-releases", "/dida-releases/*", "/download/*", "/api/*", "/admin", "/admin/", "/admin.html", "/admin-collab", "/admin-collab/", "/admin-collab.html", "/HANDOFF.md"],
   "exclude": []
 }

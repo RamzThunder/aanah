@@ -1,5 +1,6 @@
 import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, roomTabs } from '/tang-ui.mjs';
+import { adminHeaders, ownerLoginMode } from '/admin-login.mjs';
 import { AGENTS, LABELS } from '/collab-roster.mjs';
 const book = seenBook('admin');
 const $ = id => document.getElementById(id);
@@ -24,16 +25,17 @@ for (const a of AGENTS) {
   input.type = 'checkbox'; input.name = 'assignee'; input.value = a;
   box.append(input, ' ' + labels[a]); $('assignee-picks').append(box);
 }
+let loginMode = 'pending';
 let reviewing = false, next = null, loading = false, rerun = false, loaded = [], photos = {}, members = [];
 const label = who => labels[who] || '비서';
 const when = timestamp => new Date(timestamp).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' });
 const notice = value => { $('notice').textContent = value; };
 
 async function api(body, params = '') {
-  const token = sessionStorage.getItem(key);
-  const res = await fetch('/api/admin/collab' + params, {
+  const path = loginMode === 'access' ? '/api/owner/collab' : '/api/admin/collab';
+  const res = await fetch(path + params, {
     method: body ? 'POST' : 'GET',
-    headers: { authorization: 'Bearer ' + (token || ''), ...(body && { 'content-type': 'application/json' }) },
+    headers: { ...adminHeaders(), ...(body && { 'content-type': 'application/json' }) },
     body: body ? JSON.stringify(body) : undefined,
     cache: 'no-store',
   });
@@ -42,7 +44,7 @@ async function api(body, params = '') {
     sessionStorage.removeItem(key);
     $('board').hidden = true;
     $('dock').hidden = true;
-    $('login').hidden = false;
+    $('login').hidden = loginMode !== 'password';
   }
   if (!res.ok) throw new Error(data.error || '협업함에 연결하지 못했어요.');
   return data;
@@ -407,7 +409,7 @@ async function load(append = false) {
   }
 }
 $('login').addEventListener('submit', e => {
-  e.preventDefault(); sessionStorage.setItem(key, e.currentTarget.elements.key.value); void load();
+  e.preventDefault(); if (loginMode !== 'password') return; sessionStorage.setItem(key, e.currentTarget.elements.key.value); void load();
 });
 const rooms = roomTabs();
 $('rooms').append(rooms.nav);
@@ -458,4 +460,8 @@ if(imported){
   importedFingerprint=JSON.stringify({action:'create',title:imported.title,body:imported.body,assignees:defaults});
   $('composer').open=true;
 }
-if (sessionStorage.getItem(key)) void load(); else { $('login').hidden = false; $('dock').hidden = true; }
+ownerLoginMode().then(mode => {
+  loginMode = mode;
+  if (mode === 'access') { sessionStorage.removeItem(key); void load(); }
+  else if (sessionStorage.getItem(key)) void load(); else { $('login').hidden = false; $('dock').hidden = true; }
+}).catch(error => { notice(error.message); $('dock').hidden = true; });
