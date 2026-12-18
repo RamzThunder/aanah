@@ -157,7 +157,7 @@ export function createMorning({ root, api, upload, getViewer }) {
     item.append(top, el('p', e.body, 'mb-body'));
     const meta = [e.source && '출처 ' + e.source, e.as_of && '기준 ' + e.as_of, '고친 시각 ' + clock(e.updated_at)].filter(Boolean).join(' · ');
     item.append(el('p', meta, 'mb-meta'));
-    if (e.author === viewer) {
+    if (e.author === viewer && e.section !== 'feedback') {
       const fix = el('button', '고치기', 'mb-fix'); fix.type = 'button';
       fix.onclick = () => { editing = e; render(); root.querySelector('.mb-form textarea')?.focus(); };
       item.append(fix);
@@ -170,6 +170,7 @@ export function createMorning({ root, api, upload, getViewer }) {
     : s.writers.length > 2 ? '누구나' : '담당 ' + s.writers.map(who).join('·');
 
   function emptyLine(key) {
+    if (key === 'feedback') return el('p', '아직 피드백이 없어요. 마음에 안 드는 점을 아래 칸에 적어 주세요.', 'mb-empty');
     if (data.weekend && WEEKEND_SKIP.includes(key)) return el('p', '주말 쉼', 'mb-empty');
     if (data.late) return el('p', '미확인', 'mb-badge ' + BADGE.unknown);
     return el('p', '아직 없음', 'mb-empty');
@@ -264,6 +265,19 @@ export function createMorning({ root, api, upload, getViewer }) {
     return box;
   }
 
+  // 얌 피드백 칸: 대표님이 날짜별로 적어 두는 칸. 다시 보내면 고쳐지고, 비우면 지워진다.
+  function feedbackForm() {
+    const form = el('form', undefined, 'mb-form');
+    form.append(el('h3', '얌 피드백 적기'));
+    const mine = data.entries.find(e => e.section === 'feedback');
+    const body = el('textarea'); body.rows = 4; body.maxLength = 2000; body.value = mine?.body || '';
+    body.placeholder = '이날 자료에서 마음에 안 드는 점을 적어 주세요. 비워서 저장하면 지워져요.';
+    const submit = el('button', '피드백 저장', 'mb-submit'); submit.type = 'submit';
+    form.append(body, submit);
+    form.onsubmit = e => { e.preventDefault(); submit.disabled = true; void send({ action: 'feedback', date: data.date, body: body.value }).finally(() => { submit.disabled = false; }); };
+    return form;
+  }
+
   function render() {
     if (!data) { root.replaceChildren(el('p', '불러오는 중…', 'mb-empty'), say); return; }
     const viewer = getViewer();
@@ -271,7 +285,7 @@ export function createMorning({ root, api, upload, getViewer }) {
     // 비서는 어제·오늘·내일 자료만 넣을 수 있다.
     const writable = viewer !== 'admin' && [shift(data.today, -1), data.today, shift(data.today, 1)].includes(data.date);
     if (writable) parts.push(summaryForm(), mySections().length ? entryForm() : el('p', '지금은 맡은 칸이 없어요. 핵심 요약만 남길 수 있어요.', 'mb-help'));
-    else if (viewer === 'admin') parts.push(el('p', '자료는 비서들이 넣어요. 다 보셨으면 남겨 두고 싶은 날만 보관하기를 눌러 주세요.', 'mb-help'));
+    else if (viewer === 'admin') parts.push(feedbackForm(), el('p', '자료는 비서들이 넣어요. 다 보셨으면 남겨 두고 싶은 날만 보관하기를 눌러 주세요.', 'mb-help'));
     root.replaceChildren(...parts.filter(Boolean));
   }
 
