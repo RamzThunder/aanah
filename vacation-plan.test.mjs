@@ -394,3 +394,24 @@ test("제외 명단은 숨긴 직원과 수동 직원을 구분하고 중복 사
   assert.deepEqual([...rows[2].reasons.keys()], ["vacation","february","dates"]);
   assert.deepEqual(rows[2].details, ["1/29 오후"]);
 });
+
+test("직접 지정과 맞교환은 같은 교사의 오전·오후를 모두 유지하고 제외 시간은 지킨다", () => {
+  const key = "2027-1-5";
+  const state = { staff, teachersPerDay: 2, assignments: new Map([[key, [staff[0], staff[1]]]]),
+    unavailableByDay: new Map(), pinnedSlots: new Map(), january: { names: new Set() } };
+  const app = new Function("state", script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
+    `latestState = state;
+     refreshInteractiveOutput = savePinnedAssignments = setStatus = () => {};
+     return { addAssignment, validateSwap, countsFromAssignments };`)(state);
+  app.addAssignment(key, "가", 1);
+  assert.deepEqual(names(state.assignments.get(key)), ["가", "가"]);
+  assert.equal(app.countsFromAssignments(staff, state.assignments).get("가"), 2);
+  assert.equal(app.validateSwap(state.assignments, [{ key }]), "");
+  state.unavailableByDay.set(key, new Map([["가", new Set(["pm"])]]));
+  assert.match(app.validateSwap(state.assignments, [{ key }]), /제외/);
+  app.addAssignment(key, "나", 1);
+  app.addAssignment(key, "가", 1);
+  assert.deepEqual(names(state.assignments.get(key)), ["가", "나"]);
+  app.addAssignment(key, "나", 0);
+  assert.deepEqual(names(state.assignments.get(key)), ["나", "나"]);
+});

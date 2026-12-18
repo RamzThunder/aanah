@@ -1751,10 +1751,10 @@
         if ([0, 6].includes(day.getDay()) || latestState.holidays.has(key) ||
             excludedInFebruary(day, name, latestState.january.names)) continue;
         const people = latestState.assignments.get(key) || [];
-        if (!isAdmin(person) && people.some(item => item?.name === name)) continue;
         for (let slot = 0; slot < latestState.teachersPerDay; slot++) {
           if (isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(slot, latestState.teachersPerDay))) continue;
           const current = people[slot]?.name;
+          if (current === name) continue;
           const label = `${day.getMonth()+1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]}) ${slotLabel(slot, latestState.teachersPerDay)} · ${current || "빈자리"}`;
           const option = new Option(label + (isPinnedSlot(key, slot) ? " (고정)" : ""), key + "|" + slot);
           option.disabled = isPinnedSlot(key, slot);
@@ -2581,65 +2581,39 @@
       latestDocumentHtml = `<section class="doc">${latestTableHtml}${summaryBlock}</section>`;
     }
 
-    function addAssignment(key, name, replaceIndex = null) {
-      if (!latestState) return;
+    function addAssignment(key, name, index) {
+      if (!latestState || !Number.isInteger(index) || index < 0) return;
       const person = findStaff(name);
-      if (!person) return;
-      if (excludedInFebruary(parseYmd(key), person.name, latestState.january.names)) {
-        setStatus(`${person.name}님은 1월 우선 설정으로 2월 근무에서 제외됩니다.`, true);
+      const people = latestState.assignments.get(key);
+      if (!person || !people || people[index]?.name === name) return;
+      const day = parseYmd(key);
+      if (excludedInFebruary(day, name, latestState.january.names)) {
+        setStatus(`${name}님은 1월 우선 설정으로 2월 근무에서 제외됩니다.`, true);
         return;
       }
-      const people = latestState.assignments.get(key) || [];
-      if (people[replaceIndex]?.mode === "manual") {
+      if (people[index]?.mode === "manual") {
         showToast("수동 지정된 근무는 × 버튼으로 먼저 해제하세요.");
         return;
       }
       if (person.mode === "manual") {
-        const day = parseYmd(key);
-        if (!latestState.assignments.has(key) || [0, 6].includes(day.getDay()) || latestState.holidays.has(key)) {
+        if ([0, 6].includes(day.getDay()) || latestState.holidays.has(key)) {
           showToast("근무일에만 지정할 수 있습니다.");
           return;
         }
-        if (!Number.isInteger(replaceIndex)) replaceIndex = people.findIndex(item => !item);
-        if (replaceIndex < 0 || replaceIndex >= latestState.teachersPerDay || isPinnedSlot(key, replaceIndex)) {
+        if (index >= latestState.teachersPerDay || isPinnedSlot(key, index)) {
           showToast("고정되지 않은 근무 칸을 선택하세요.");
           return;
         }
-        if (!isAdmin(person) && people.some(item => item?.name === name)) {
-          showToast("이미 해당 날짜에 배정되어 있습니다.");
-          return;
-        }
       }
-      if (Number.isInteger(replaceIndex)) {
-        if (isUnavailableForSlot(latestState.unavailableByDay, key, person.name, slotKeyForIndex(replaceIndex, latestState.teachersPerDay))) {
-          setStatus(`${person.name}은 해당 날짜의 ${slotLabel(replaceIndex, latestState.teachersPerDay) || "근무"} 제외 대상입니다.`, true);
-          return;
-        }
-        while (people.length <= replaceIndex) people.push(null);
-        const current = people[replaceIndex];
-        const existingIndex = people.findIndex((item, index) => index !== replaceIndex && personName(item) === person.name);
-        if (!isAdmin(person) && existingIndex >= 0) {
-          people[replaceIndex] = people[existingIndex];
-          people[existingIndex] = current || null;
-        } else {
-          people[replaceIndex] = { ...person };
-        }
-        latestState.assignments.set(key, people);
-        pinManualAssignments(key);
-        savePinnedAssignments();
-        refreshInteractiveOutput();
+      if (isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(index, latestState.teachersPerDay))) {
+        setStatus(`${name}님은 해당 날짜의 ${slotLabel(index, latestState.teachersPerDay) || "근무"} 제외 대상입니다.`, true);
         return;
       }
-      if (!isAdmin(person) && people.some((item) => personName(item) === person.name)) return;
-      const emptyIndex = people.findIndex((item) => !personName(item));
-      const targetSlot = emptyIndex >= 0 ? emptyIndex : people.length;
-      if (isUnavailableForSlot(latestState.unavailableByDay, key, person.name, slotKeyForIndex(targetSlot, latestState.teachersPerDay))) {
-        setStatus(`${person.name}은 해당 날짜의 ${slotLabel(targetSlot, latestState.teachersPerDay) || "근무"} 제외 대상입니다.`, true);
-        return;
-      }
-      if (emptyIndex >= 0) people[emptyIndex] = { ...person };
-      else people.push({ ...person });
-      latestState.assignments.set(key, people);
+      // 수동 배정은 선택한 시간대만 바꾼다. 같은 사람의 반대쪽 근무도 그대로 유지한다.
+      while (people.length <= index) people.push(null);
+      people[index] = { ...person };
+      pinManualAssignments(key);
+      savePinnedAssignments();
       refreshInteractiveOutput();
     }
 
@@ -2770,7 +2744,7 @@
           <div class="roster-tools">
             <input id="staffSearch" class="search-input" type="text" value="${escapeAttr(latestState.filter)}" placeholder="이름, 직위, 교과 검색">
             ${latestState.january.year ? `<p class="hint">1월 우선 <strong id="janCount">${latestState.january.names.size}</strong>명 · 체크한 교사는 매 순환마다 2월 근무에서 제외됩니다. 체크 후 순번을 생성하세요.</p>` : ""}
-            <p class="hint">이름을 날짜 칸으로 드래그해 배정하세요.</p>
+            <p class="hint">이름을 근무 칸에 끌어 놓으세요. 같은 사람을 오전·오후에 각각 지정하면 2회로 집계합니다.</p>
           </div>
           <div id="staffList" class="staff-list">${renderRoster(latestState.staff, latestState.filter, rosterCounts, latestState.semesterExcludedNames, latestState.vacationType, latestState.january)}</div>
         </section>
@@ -3205,14 +3179,11 @@
 
     function validateSwap(assignments, positions) {
       for (const { key } of positions) {
-        const seen = new Set();
         for (const [index, person] of (assignments.get(key) || []).entries()) {
           const name = personName(person);
           if (!name) continue;
           if (excludedInFebruary(parseYmd(key), name, latestState.january.names)) return `${name}님은 1월 우선 설정으로 2월 근무에서 제외됩니다.`;
           if (isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(index, latestState.teachersPerDay))) return `${name}은 ${key} 근무 제외 대상입니다.`;
-          if (!isAdmin(person) && seen.has(name)) return `${name}이 같은 날짜에 중복 배치됩니다.`;
-          if (!isAdmin(person)) seen.add(name);
         }
       }
       return "";
