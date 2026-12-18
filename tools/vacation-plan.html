@@ -2744,7 +2744,7 @@
           <div class="roster-tools">
             <input id="staffSearch" class="search-input" type="text" value="${escapeAttr(latestState.filter)}" placeholder="이름, 직위, 교과 검색">
             ${latestState.january.year ? `<p class="hint">1월 우선 <strong id="janCount">${latestState.january.names.size}</strong>명 · 체크한 교사는 매 순환마다 2월 근무에서 제외됩니다. 체크 후 순번을 생성하세요.</p>` : ""}
-            <p class="hint">이름을 근무 칸에 끌어 놓으세요. 같은 사람을 오전·오후에 각각 지정하면 2회로 집계합니다.</p>
+            <p class="hint">명렬에서 끌면 새로 배정하고, 표 안에서 끌면 맞교환하거나 빈칸으로 이동합니다. 오전·오후를 모두 맡기려면 명렬에서 두 번 끌어 놓으세요.</p>
           </div>
           <div id="staffList" class="staff-list">${renderRoster(latestState.staff, latestState.filter, rosterCounts, latestState.semesterExcludedNames, latestState.vacationType, latestState.january)}</div>
         </section>
@@ -3134,12 +3134,7 @@
         const key = ymd(day);
         for (const [index, person] of (latestState.assignments.get(key) || []).entries()) {
           if (personName(person) !== name) continue;
-          const label = slotLabel(index, latestState.teachersPerDay);
-          slots.push({
-            key,
-            index,
-            text: `${day.getMonth() + 1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]})${label ? ` ${label}` : ""}`
-          });
+          slots.push({ key, index, text: dutyLabel({ key, index }) });
         }
       }
       return slots;
@@ -3172,9 +3167,9 @@
       return key && index !== undefined ? { key, index: Number(index) } : null;
     }
 
-    function selectedOptionText(id) {
-      const select = $(id);
-      return select?.selectedOptions?.[0]?.textContent || "";
+    function dutyLabel({ key, index }) {
+      const day = parseYmd(key);
+      return `${day.getMonth() + 1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]}) ${slotLabel(index, latestState.teachersPerDay)}`.trim();
     }
 
     function validateSwap(assignments, positions) {
@@ -3197,48 +3192,60 @@
         setStatus("맞교환할 근무일을 선택하세요.", true);
         return;
       }
-      if (slotA.key === slotB.key && slotA.index === slotB.index) {
-        setStatus("서로 다른 근무일을 선택하세요.", true);
-        return;
-      }
+      swapOrMove(slotA, slotB);
+    }
+
+    function swapOrMove(slotA, slotB, draggedName = "") {
+      if (!latestState || ![slotA, slotB].every(({ key, index }) =>
+        latestState.assignments.has(key) && Number.isInteger(index) && index >= 0 &&
+        index < Math.max(latestState.teachersPerDay, latestState.assignments.get(key).length))) return;
+      if (slotA.key === slotB.key && slotA.index === slotB.index) return;
       const assignments = cloneAssignments(latestState.assignments);
-      const peopleA = assignments.get(slotA.key) || [];
-      const peopleB = assignments.get(slotB.key) || [];
+      const peopleA = assignments.get(slotA.key);
+      const peopleB = assignments.get(slotB.key);
       const personA = peopleA[slotA.index];
       const personB = peopleB[slotB.index];
-      if (!personName(personA) || !personName(personB)) {
-        setStatus("선택한 칸에 근무자가 없습니다.", true);
+      if (!personA || (draggedName && personA.name !== draggedName) || (!draggedName && !personB)) {
+        setStatus("근무자가 바뀌었습니다. 다시 선택해 주세요.", true);
         return;
       }
-      while (peopleA.length <= slotA.index) peopleA.push(null);
+      if (personA.name === personB?.name) return;
+      const day = parseYmd(slotB.key);
+      if (!personB && ([0, 6].includes(day.getDay()) || latestState.holidays.has(slotB.key))) {
+        showToast("근무일에만 이동할 수 있습니다.");
+        return;
+      }
+      // 양쪽 시간대의 제외 조건을 모두 통과한 다음에만 원본 표와 고정을 갱신한다.
+      peopleA[slotA.index] = personB || null;
       while (peopleB.length <= slotB.index) peopleB.push(null);
-      peopleA[slotA.index] = personB;
       peopleB[slotB.index] = personA;
-      assignments.set(slotA.key, peopleA);
-      assignments.set(slotB.key, peopleB);
       const error = validateSwap(assignments, [slotA, slotB]);
       if (error) {
         setStatus(error, true);
+        if (draggedName) showToast(error);
         return;
       }
+      const pinA = personA.mode === "manual" || isPinnedSlot(slotA.key, slotA.index);
+      const pinB = personB && (personB.mode === "manual" || isPinnedSlot(slotB.key, slotB.index));
       latestState.assignments = assignments;
-      if (personA.mode === "manual" || personB.mode === "manual") {
-        if (personA.mode === "manual") latestState.pinnedSlots.get(slotA.key)?.delete(slotA.index);
-        if (personB.mode === "manual") latestState.pinnedSlots.get(slotB.key)?.delete(slotB.index);
-        pinManualAssignments(slotA.key);
-        pinManualAssignments(slotB.key);
-        savePinnedAssignments();
+      for (const [slot, fixed] of [[slotA, pinB], [slotB, pinA]]) {
+        const pins = latestState.pinnedSlots.get(slot.key) || new Set();
+        if (fixed) pins.add(slot.index);
+        else pins.delete(slot.index);
+        if (pins.size) latestState.pinnedSlots.set(slot.key, pins);
+        else latestState.pinnedSlots.delete(slot.key);
       }
-      addSwapHistory({
-        personA: personName(personA),
-        personB: personName(personB),
-        slotA: selectedOptionText("swapSlotA"),
-        slotB: selectedOptionText("swapSlotB"),
-        savedAt: new Date().toISOString(),
-        savedAtText: new Date().toLocaleString("ko-KR")
-      });
+      if (pinA || pinB) savePinnedAssignments();
+      if (personB) {
+        addSwapHistory({
+          personA: personA.name, personB: personB.name,
+          slotA: dutyLabel(slotA), slotB: dutyLabel(slotB),
+          savedAt: new Date().toISOString(), savedAtText: new Date().toLocaleString("ko-KR")
+        });
+      }
       refreshInteractiveOutput();
-      setStatus(`${personName(personA)}와 ${personName(personB)}의 근무일을 맞교환했습니다.`);
+      setStatus(personB ? `${personA.name}님과 ${personB.name}님의 근무를 맞교환했습니다.`
+        : `${personA.name}님의 근무를 ${dutyLabel(slotB)} 칸으로 옮겼습니다.`);
     }
 
     function regenerateCurrentAssignments() {
@@ -3494,7 +3501,6 @@
           latestState.filter = event.target.value;
           const list = $("staffList");
           if (list) list.innerHTML = renderRoster(latestState.staff, latestState.filter, vacationCountsByName(latestState.staff, latestState.assignments, latestState.vacationType), latestState.semesterExcludedNames, latestState.vacationType, latestState.january);
-          bindRosterDragEvents();
         });
       }
       $("openSummaryBtn")?.addEventListener("click", openSummaryPopup);
@@ -3566,7 +3572,15 @@
           slot.classList.remove("drop-hover");
           slot.closest(".day-card")?.classList.remove("drop-hover");
           const name = event.dataTransfer.getData("text/plain");
-          if (name) addAssignment(slot.dataset.dropKey, name, Number(slot.dataset.slotIndex));
+          if (!name) return;
+          const target = { key: slot.dataset.dropKey, index: Number(slot.dataset.slotIndex) };
+          const origin = event.dataTransfer.getData("application/x-vacation-duty");
+          if (origin) {
+            const source = parseSwapSlot(origin);
+            if (source) swapOrMove(source, target, name);
+          } else {
+            addAssignment(target.key, name, target.index);
+          }
         });
       });
       preview.querySelectorAll("[data-remove-key]").forEach((button) => {
@@ -3575,37 +3589,21 @@
           removeAssignment(button.dataset.removeKey, Number(button.dataset.removeIndex));
         });
       });
-      preview.querySelectorAll(".teacher-chip").forEach((chip) => {
-        chip.addEventListener("dragover", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          chip.closest(".day-card")?.classList.add("drop-hover");
-        });
-        chip.addEventListener("dragleave", () => chip.closest(".day-card")?.classList.remove("drop-hover"));
-        chip.addEventListener("drop", (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          chip.closest(".day-card")?.classList.remove("drop-hover");
-          const name = event.dataTransfer.getData("text/plain");
-          if (name) addAssignment(chip.dataset.dropKey, name, Number(chip.dataset.slotIndex));
-        });
-      });
       preview.querySelectorAll(".day-card").forEach((card) => {
         card.addEventListener("dblclick", (event) => {
           if (event.target.closest(".teacher-chip")) return;
           clearAssignments(card.dataset.dayKey);
         });
       });
-      bindRosterDragEvents();
-    }
-
-    function bindRosterDragEvents() {
-      document.querySelectorAll(".staff-card, .teacher-chip").forEach((item) => {
-        item.addEventListener("dragstart", (event) => {
-          event.dataTransfer.setData("text/plain", item.dataset.staffName);
-          event.dataTransfer.effectAllowed = "copy";
-        });
-      });
+      // 검색으로 명렬이 다시 그려져도 각 드래그는 한 번만 처리한다.
+      preview.ondragstart = event => {
+        const item = event.target.closest(".staff-card, .teacher-chip");
+        if (!item) return;
+        const { staffName, dropKey, slotIndex } = item.dataset;
+        event.dataTransfer.setData("text/plain", staffName);
+        if (dropKey) event.dataTransfer.setData("application/x-vacation-duty", `${dropKey}|${slotIndex}`);
+        event.dataTransfer.effectAllowed = dropKey ? "move" : "copy";
+      };
       document.querySelectorAll(".teacher-chip").forEach((item) => {
         item.addEventListener("click", (event) => {
           if (event.ctrlKey || event.metaKey) {

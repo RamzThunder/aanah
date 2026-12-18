@@ -415,3 +415,30 @@ test("직접 지정과 맞교환은 같은 교사의 오전·오후를 모두 �
   app.addAssignment(key, "나", 0);
   assert.deepEqual(names(state.assignments.get(key)), ["나", "나"]);
 });
+
+test("근무표에서 끌면 서로 교환하고 빈칸으로 이동할 때는 출발 칸을 비운다", () => {
+  const a = { key: "2027-1-4", index: 0 }, b = { key: "2027-1-5", index: 1 };
+  const empty = { key: b.key, index: 0 };
+  const state = { teachersPerDay: 2, holidays: new Map(), january: { names: new Set() },
+    assignments: new Map([[a.key, [staff[0], staff[0]]], [b.key, [null, staff[1]]]]),
+    pinnedSlots: new Map([[a.key, new Set([0])]]), unavailableByDay: new Map() };
+  const move = new Function("state", script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
+    `latestState = state;
+     refreshInteractiveOutput = savePinnedAssignments = setStatus = addSwapHistory = showToast = () => {};
+     return swapOrMove;`)(state);
+  state.unavailableByDay.set(a.key, new Map([["나", new Set(["am"])]]));
+  move(a, b, "가");
+  assert.deepEqual(names(state.assignments.get(a.key)), ["가", "가"]);
+  assert.ok(state.pinnedSlots.get(a.key).has(0));
+  state.unavailableByDay.clear();
+  move(a, b, "가");
+  assert.deepEqual(names(state.assignments.get(a.key)), ["나", "가"]);
+  assert.equal(state.assignments.get(b.key)[1].name, "가");
+  assert.ok(state.pinnedSlots.get(b.key).has(1));
+  move(b, empty, "가");
+  assert.equal(state.assignments.get(b.key)[0].name, "가");
+  assert.equal(state.assignments.get(b.key)[1], null);
+  assert.deepEqual([...state.pinnedSlots.get(b.key)], [0]);
+  move(empty, empty, "가");
+  assert.equal(joinedNames(state).length, 3);
+});
