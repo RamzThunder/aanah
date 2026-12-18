@@ -195,9 +195,34 @@ export function createMorningView({ root, player, api, audio }) {
     return box;
   }
 
+  // 얌 피드백: 대표님이 날짜별로 적어 두는 칸(보기용이 메인이라 여기서 바로 적는다).
+  function feedback() {
+    const box = card('', '얌 피드백');
+    const mine = data.entries.find(e => e.section === 'feedback');
+    if (data.viewer !== 'admin') {
+      if (!mine) return null;
+      for (const l of lines(mine.body)) box.append(el('p', l, 'mv-line'));
+      return box;
+    }
+    const form = el('form', undefined, 'mv-feedback');
+    const body = el('textarea'); body.rows = 4; body.maxLength = 2000; body.value = mine?.body || '';
+    body.placeholder = '이날 자료에서 마음에 안 드는 점을 적어 주세요. 비워서 저장하면 지워져요.';
+    body.setAttribute('aria-label', '얌 피드백');
+    const submit = el('button', '피드백 저장', 'mv-btn'); submit.type = 'submit';
+    form.append(body, submit);
+    form.onsubmit = async e => {
+      e.preventDefault(); submit.disabled = true;
+      try { await api({ action: 'feedback', date: data.date, body: body.value }); await refresh(); }
+      catch (error) { note(error.message); }
+      finally { submit.disabled = false; }
+    };
+    box.append(form);
+    return box;
+  }
+
   function render() {
     if (!data) { root.replaceChildren(el('p', '불러오는 중…', 'mv-empty'), say); return; }
-    root.replaceChildren(...[header(), say, weather(), drink(), classes(), meal(), sched(), week(), stock(), news(), cheer(), etc()].filter(Boolean));
+    root.replaceChildren(...[header(), say, weather(), drink(), classes(), meal(), sched(), week(), stock(), news(), cheer(), etc(), feedback()].filter(Boolean));
     if (current) mark(current, false);
     paintPlayer();
   }
