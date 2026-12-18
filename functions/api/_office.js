@@ -154,6 +154,8 @@ export async function officeState(DB, now = Date.now()) {
     const rows = calls.filter(c => c.msg_id === g.id && c.status !== 'closed');
     const thread = msgs.filter(m => m.group_id === g.id);
     const called = new Set(rows.map(r => r.role));
+    const root = thread.find(m => m.id === g.id);
+    const broadcast = g.caller === 'admin' && root && !root.quote_id && !mentionsOf(root.body).some(r => AGENTS.includes(r));
     const replies = thread.length - 1;
     const members = [...new Set([...(AGENTS.includes(g.caller) ? [g.caller] : []), ...rows.map(r => r.role)])];
     const info = { ...g, replies, rows, last: thread.at(-1)?.id ?? g.id };
@@ -166,7 +168,7 @@ export async function officeState(DB, now = Date.now()) {
         const reviews = row.kind === 'call' ? kids.get(row.id) || [] : [];
         const reviewed = reviews.filter(r => r.answer_id).length;
         const phase = row.kind === 'review' ? 'review' : reviews.length ? (reviewed >= reviews.length ? 'conclude' : 'reviewing') : 'call';
-        turns.push({ ...base, id: row.id, kind: row.kind, parent_id: row.parent_id, phase, reviewers: reviews.length, reviewed, created_at: row.created_at, last: info.last, by: g.caller });
+        turns.push({ ...base, id: row.id, kind: row.kind, parent_id: row.parent_id, phase, reviewers: reviews.length, reviewed, created_at: row.created_at, last: info.last, by: g.caller, broadcast });
         continue;
       }
       // 검토 부탁(내가 건 검토 대화)의 답은, 내 담당 호출에 아직 답하지 않았으면 그 담당 호출 차례(reviewing·conclude)로 본다.
@@ -194,7 +196,7 @@ export async function officeTurns(DB, now = Date.now()) {
       : t.phase === 'conclude' ? '사무실 · 검토가 모였어요 · ' + me + ' 결론 차례'
       : t.phase === 'reviewing' ? '사무실 · ' + me + ' 담당 · 검토 기다리는 중(답은 언제든)'
       : t.phase === 'reply' ? '사무실 · ' + subject(name) + ' 답함 · ' + me + ' 이어서 답할 차례' + count
-      : '사무실 · ' + subject(name) + ' @로 부름' + (t.approval ? '(대표님 확인)' : '') + ' · ' + me + ' 답 차례';
+      : '사무실 · ' + subject(name) + (t.broadcast ? ' 모두를 부름' : ' @로 부름') + (t.approval ? '(대표님 확인)' : '') + ' · ' + me + ' 답 차례';
     return { ...t, text };
   });
 }
@@ -385,7 +387,7 @@ export async function officeWrite(DB, viewer, input, at = Date.now()) {
     return json({ id: group.id, closed: true });
   }
 
-  // 새 말. 대표님: @로 부른 비서마다 호출(새 대화). 아무도 안 부르고 열린 대화의 말을 인용하면 그 대화에 들어간다.
+  // 새 말. 대표님: @ 지정은 지정한 비서만, 수신자 없는 새 말은 모두에게 호출. 열린 대화의 인용 답글은 그 대화에만 들어간다.
   // 비서: 대표님께 먼저 여쭌 확인(approval)과 함께 다른 비서를 @로 부를 때만 새 호출을 건다.
   if (action === 'send') {
     if (!raw) return fail('보낼 말을 써 주세요.');
@@ -399,8 +401,9 @@ export async function officeWrite(DB, viewer, input, at = Date.now()) {
           if (row) return json({ id: row.id, called: [], group: group.id }, 201);
         }
       }
-      const row = await startGroup(DB, { at, viewer, body: raw, quote_id, request_id, called: named });
-      return json({ id: row?.id, called: named, group: named.length ? row?.id : null }, 201);
+      const recipients = named.length || quote_id ? named : AGENTS;
+      const row = await startGroup(DB, { at, viewer, body: raw, quote_id, request_id, called: recipients });
+      return json({ id: row?.id, called: recipients, group: recipients.length ? row?.id : null }, 201);
     }
     if (!named.length) return fail('사무실에서 비서는 불린 호출에 답하거나, 대표님께 먼저 여쭌 뒤 @이름으로 다른 비서를 부를 수 있어요.', 403);
     if (named.length > MAX_AGENT_CALLEES) return fail('비서는 한 번에 ' + MAX_AGENT_CALLEES + '명까지 부를 수 있어요.');

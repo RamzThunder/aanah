@@ -260,13 +260,16 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .in-office .dock{display:none}
 .in-office main{padding-bottom:0}
 #officeview{--of-bg:#fff;--of-other:#f1f2f4;--of-mine:#fee500;--of-accent:#193f7c;--of-soft:#eef3fb;--of-ink:#1d1d1f;--of-name:#3b4652;--of-meta:#6b7480;--of-day:#f1f2f4;--of-day-ink:#5b6470;--of-bar-bg:#fff;--of-field:#f4f5f7;background:var(--of-bg);color:var(--of-ink);min-height:calc(100vh - var(--bar));padding-bottom:calc(var(--of-bar,72px) + 16px + env(safe-area-inset-bottom))}
-.of-head{display:flex;align-items:center;gap:10px;margin:0;padding:12px 16px;background:#fff;border-bottom:1px solid var(--line);color:#1d1d1f}
-.of-head-text{flex:1;min-width:0}
+.of-settings{margin:10px 10px 0;border-top:1px solid var(--line);color:var(--of-meta);font-size:.83rem}
+.of-settings>summary{cursor:pointer;width:fit-content;padding:10px 6px;min-height:36px}
+.of-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0;padding:6px 6px 12px;background:var(--of-bg);color:var(--of-ink)}
+.of-head-text{flex:1 1 220px;min-width:0}
 .of-fx,.of-xl-cols{display:none}
 .of-theme{flex:none;display:flex;align-items:center;gap:6px;margin:0;font-size:.82rem;color:var(--sub)}
+.of-expand{display:block;width:100%;margin-top:6px;padding:4px 0;border:0;border-top:1px solid currentColor;border-radius:0;background:none;color:inherit;text-align:left;font-size:.85rem;font-weight:700;min-height:32px;cursor:pointer}
 .of-theme select{margin:0;padding:5px 8px;min-height:36px;font-size:.86rem}
 .of-notice{margin:0;font-weight:700;color:var(--of-accent,var(--navy))}
-.of-help{margin:2px 0 0;color:var(--sub);font-size:.86rem;line-height:1.45}
+.of-help{margin:2px 0 0;color:var(--of-meta);font-size:.86rem;line-height:1.45}
 .of-older{background:#fff}
 .of-list{display:grid;gap:2px;padding:8px 10px 4px}
 .of-empty{background:none;text-align:center;color:var(--of-meta)}
@@ -344,7 +347,7 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 #officeview.of-theme-excel .of-head{padding:4px 8px;border-bottom:1px solid #c6c6c6;background:#fff;gap:6px}
 #officeview.of-theme-excel .of-fx{display:block;flex:none;padding:0 8px;border-right:1px solid #c6c6c6;color:#6b6b6b;font-style:italic;font-family:'Times New Roman',serif}
 #officeview.of-theme-excel .of-notice{font-weight:400;color:#000;font-size:.86rem}
-#officeview.of-theme-excel .of-help{display:none}
+#officeview.of-theme-excel .of-settings{margin-left:44px}
 #officeview.of-theme-excel .of-xl-cols{display:grid;grid-template-columns:36px repeat(10,1fr);position:sticky;top:var(--bar);z-index:5;background:var(--xl-head);border-bottom:1px solid #c6c6c6}
 #officeview.of-theme-excel .of-xl-cols span{border-right:1px solid #c6c6c6;text-align:center;font-size:.74rem;color:#444;line-height:20px}
 #officeview.of-theme-excel .of-list{gap:0;padding:0}

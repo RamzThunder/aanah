@@ -12,8 +12,8 @@ import { el, who, avatar } from '/collab-ui.mjs';
 import { mentionPicker, richBody, inOffice, openCall } from '/tang-ui.mjs';
 import { focusView, focusQuery } from '/office-focus.mjs';
 
-export const OFFICE_NOTICE = '여기는 회의실이 아닙니다. 부른 비서들끼리 호출이 열려 있는 동안 주고받습니다.';
-export const OFFICE_HELP = '@이름으로 맡기면 호출이 열려요. 비서도 대표님께 먼저 여쭌 뒤 다른 비서를 부를 수 있고, 다 되면 「호출 닫기」를 눌러 주세요.';
+export const OFFICE_NOTICE = '대표님이 새 메시지를 보내면 모두를 불러요.';
+export const OFFICE_HELP = '@이름을 쓰면 그 비서만 불러요. 열린 호출에 답장하면 새로 부르지 않아요. 비서는 대표님께 먼저 여쭌 뒤 다른 비서를 부를 수 있어요.';
 const MAX_BODY = 2000, MAX_REVIEWERS = 2, MAX_APPROVAL = 200, POLL = 15000, GROUP_GAP = 5 * 60000;
 const KIND = { answer: '답변', 'review-ask': '같이 검토 요청', review: '검토', conclusion: '결론' };
 const STATUS = { waiting: '호출 대기', done: '답변 완료', closed: '닫힘' };
@@ -37,6 +37,12 @@ export const dayKey = ts => { const p = parts(dayFmt, ts); return p.year + p.mon
 export const dayLine = ts => dayFmt.format(new Date(ts));
 export const clock = ts => timeFmt.format(new Date(ts));
 const chars = s => [...s].length;
+// 줄바꿈이 많은 짧은 글도 접되, 잘린 부분에 링크를 만들지 않는다.
+export function officePreview(body) {
+  const lines = body.split(/\r?\n/);
+  if (lines.length <= 4 && chars(body) <= 140) return null;
+  return [...lines.slice(0, 4).join('\n')].slice(0, 120).join('').trimEnd() + '…';
+}
 const once = () => { let id, last; return value => { if (value !== last) { id = crypto.randomUUID(); last = value; } return id; }; };
 
 // 부른 말 아래 상태 줄. 담당 호출이면 「담당: 듀 · 검토: 뮤, 땃 (호출 대기)」, 검토 부탁 말이면 「검토: 뮤 답변 완료 · 땃 호출 대기」.
@@ -67,6 +73,8 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   let messages = [], mine = [], seen = {}, next = null, loading = false, again = false, loaded = false;
   // pick: 고른 호출 대화 번호(비서), composing: 새 호출 쓰는 중(비서)
   let quote = null, pick = null, reviewing = false, composing = false, stick = true, focus = null;
+  const expanded = new Set();
+  const settings = el('details', undefined, 'of-settings');
   const head = el('div', undefined, 'of-head');
   const themeBox = el('label', undefined, 'of-theme');
   const themePick = el('select'); themePick.setAttribute('aria-label', '사무실 테마');
@@ -78,6 +86,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   const text = el('div', undefined, 'of-head-text');
   text.append(el('p', OFFICE_NOTICE, 'of-notice'), el('p', OFFICE_HELP, 'of-help'));
   head.append(fx, text, themeBox);
+  settings.append(el('summary', '사무실 안내 · 테마'), head);
   // 엑셀 테마일 때만 보이는 열 머리글(A, B, C …).
   const cols = el('div', undefined, 'of-xl-cols'); cols.setAttribute('aria-hidden', 'true');
   for (const c of ' ABCDEFGHIJ') cols.append(el('span', c.trim()));
@@ -109,7 +118,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
   const line = el('div', undefined, 'of-input');
   line.append(mentionPicker(area, getViewer, getPhotos, () => sync()), send);
   bar.append(quoteRow, callRow, reviewRow, approvalRow, finalRow, line);
-  root.append(head, cols, older, list, toast, bar);
+  root.append(cols, older, list, settings, toast, bar);
 
   const grow = () => { area.style.height = 'auto'; area.style.height = Math.min(area.scrollHeight, 160) + 'px'; };
   const current = () => mine.find(c => c.group === pick) || null;
@@ -127,7 +136,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
     const viewer = getViewer(), n = chars(area.value.trim()), m = mode();
     const blocked = viewer !== 'admin' && !m;
     area.disabled = blocked;
-    area.placeholder = viewer === 'admin' ? '@이름으로 부르거나 그냥 말하기' : blocked ? '불린 호출에 답하거나 「새 호출」로 다른 비서를 불러요.'
+    area.placeholder = viewer === 'admin' ? (quote ? '이 말에 답장' : '모두에게 말하기 · @이름으로 지정') : blocked ? '불린 호출에 답하거나 「새 호출」로 다른 비서를 불러요.'
       : { new: '@이름 무슨 일인지 (대표님께 먼저 여쭌 뒤)', review: '같이 검토하는 이유 한 줄', 'review-answer': '검토 의견', conclusion: '검토를 모아 결론', final: '마무리 말', answer: '답하기' }[m];
     send.textContent = viewer === 'admin' ? '전송' : { new: '호출하기', review: '검토 부탁', 'review-answer': '검토 보내기', conclusion: '결론 보내기', final: '마무리하기', answer: '답하기' }[m] || '전송';
     approvalRow.hidden = m !== 'new';
@@ -144,7 +153,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
     quoteRow.hidden = !quote;
     if (!quote) { quoteRow.replaceChildren(); return; }
     const x = el('button', '×', 'of-x'); x.type = 'button'; x.setAttribute('aria-label', '답장 취소');
-    x.onclick = () => { quote = null; renderQuote(); };
+    x.onclick = () => { quote = null; renderQuote(); sync(); };
     quoteRow.replaceChildren(el('span', who(quote.author) + '에게 답장', 'of-quote-who'), el('span', quote.body.replace(/\s+/g, ' '), 'of-quote-text'), x);
   }
   // 비서: 열린 호출 대화 중 하나를 골라 답한다(내 차례인 것부터). 담당 호출이면 「같이 검토」, 언제든 「새 호출」.
@@ -213,7 +222,30 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
       q.onclick = () => show(m.quote.id);
       b.append(q);
     }
-    b.append(richBody(m.body));
+    const preview = officePreview(m.body);
+    const full = richBody(m.body);
+    if (preview === null) b.append(full);
+    else {
+      const short = el('p', preview, 'tw-body of-preview');
+      full.id = 'office-msg-body-' + m.id;
+      const toggle = el('button', undefined, 'of-expand');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-controls', full.id);
+      function update(open) {
+        full.hidden = !open;
+        short.hidden = open;
+        toggle.textContent = open ? '접기' : '전체보기';
+        toggle.setAttribute('aria-expanded', String(open));
+      }
+      update(expanded.has(m.id));
+      toggle.onclick = () => {
+        if (expanded.has(m.id)) expanded.delete(m.id);
+        else expanded.add(m.id);
+        update(expanded.has(m.id));
+        if (toggle.getBoundingClientRect().top < 0) row.scrollIntoView({ block: 'start' });
+      };
+      b.append(short, full, toggle);
+    }
     if (m.originals?.length) {
       const fold = el('details', undefined, 'of-originals');
       fold.append(el('summary', '원의견 펼치기 (' + m.originals.length + ')'));
@@ -222,7 +254,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
     }
     const side = el('div', undefined, 'of-side');
     const re = el('button', '답장', 'of-re'); re.type = 'button'; re.setAttribute('aria-label', who(m.author) + '의 말에 답장');
-    re.onclick = () => { quote = m; renderQuote(); area.focus(); };
+    re.onclick = () => { quote = m; renderQuote(); sync(); area.focus(); };
     side.append(re);
     if (showTime) { const t = el('time', clock(m.created_at), 'of-time'); t.dateTime = new Date(m.created_at).toISOString(); side.append(t); }
     wrap.append(b, side);
@@ -269,7 +301,7 @@ export function createOffice({ root, api, getViewer, getPhotos, onBadge }) {
       note.append('이 호출만 보여요 · ', all);
       nodes.push(note);
     }
-    if (!messages.length) nodes.push(el('p', loaded ? '아직 대화가 없어요. ' + (viewer === 'admin' ? '@이름으로 비서를 불러 보세요.' : '대표님이나 다른 비서가 @로 부르면 여기서 답해요.') : '불러오는 중이에요.', 'empty of-empty'));
+    if (!messages.length) nodes.push(el('p', loaded ? '아직 대화가 없어요. ' + (viewer === 'admin' ? '새 메시지로 모두를 부르거나 @이름으로 지정해 보세요.' : '대표님이나 다른 비서가 @로 부르면 여기서 답해요.') : '불러오는 중이에요.', 'empty of-empty'));
     messages.forEach((m, i) => {
       const prev = messages[i - 1], nextMsg = messages[i + 1];
       if (!prev || dayKey(prev.created_at) !== dayKey(m.created_at)) nodes.push(el('p', dayLine(m.created_at), 'of-day'));
