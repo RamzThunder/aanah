@@ -940,6 +940,7 @@
     </div>
     <div class="dialog-actions"><button type="button" id="saveStaffDuty">근무 지정</button></div>
   </dialog>
+  <script src="/tools/vacation-hwpx.js"></script>
   <script src="/forClass/google-drive-sync.js"></script>
   <script>
     const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
@@ -2726,6 +2727,7 @@
         <details class="download-menu">
           <summary>내려받기</summary>
           <div class="download-options">
+            <button id="downloadHwpxBtn" class="secondary" type="button">한글 양식 (HWPX)</button>
             <button id="downloadXlsBtn" class="secondary" type="button">엑셀 양식</button>
             <button id="downloadCsvBtn" class="secondary" type="button">CSV</button>
             <button id="downloadSummaryXlsBtn" class="secondary" type="button">순번표</button>
@@ -4005,6 +4007,22 @@
         } catch {
           setStatus("브라우저가 표 복사를 막았습니다. 화면의 표 전체를 드래그해서 Ctrl+C로 복사해 주세요.", true);
         }
+      }
+    });
+
+    onClick("downloadHwpxBtn", () => {
+      const rows = currentRowsForDownload();
+      if (!rows.length) return;
+      try {
+        const blob = createVacationHwpx(rows, EMPTY_DUTY_COLOR);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = exportName("휴가중_교육활동계획_표.hwpx");
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      } catch (error) {
+        setStatus("한글 파일을 만들 수 없습니다. " + error.message, true);
       }
     });
 

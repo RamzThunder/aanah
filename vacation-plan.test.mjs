@@ -1,3 +1,4 @@
+import "./tools/vacation-hwpx.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -451,4 +452,19 @@ test("엑셀과 HTML은 배정이 비어 있는 근무 칸에만 색을 넣는�
   assert.match(result, /&lt;활동&gt;<\/td><td>가<\/td><td style="background-color:#E2E5E9">/);
   assert.match(downloadTable([["월/일","요일","교육 활동 계획","근무교사"],["1/1","금","",""]]),
     /<td><\/td><td style="background-color:#E2E5E9"><\/td>/);
+});
+
+test("한글 파일은 오전·오후 빈 칸에만 음영을 넣고 이름과 여러 줄 활동을 보존한다", async () => {
+  const rows = [["월/일","요일","교육 활동 계획","오전","오후"],
+    ["1/1","금","도서관 & <개방>\n특강","가",""], ["1/2","토","","",""], ["1/3","일","","나","나"]];
+  const zip = await planner().unzipEntries(createVacationHwpx(rows));
+  assert.equal(zip.names[0], "mimetype");
+  assert.equal(await zip.text("mimetype"), "application/hwp+zip");
+  assert.match(await zip.text("Contents/header.xml"), /faceColor="#E2E5E9"/);
+  const body = await zip.text("Contents/section0.xml");
+  assert.match(body, /<hp:visibility /);
+  assert.match(body, /rowCnt="4" colCnt="5"/);
+  assert.match(body, /도서관 &amp; &lt;개방&gt;<\/hp:t>.*<hp:t>특강/s);
+  assert.equal(body.match(/borderFillIDRef="4"/g).length, 3);
+  assert.equal(body.match(/<hp:t>나<\/hp:t>/g).length, 2);
 });
