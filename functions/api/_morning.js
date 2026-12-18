@@ -21,6 +21,7 @@ export const morningSchema = [
 export const SECTIONS = [
   ['weather', '날씨'], ['drink', '하루를 여는 한 잔'], ['class', '오늘 수업'], ['meal', '점심'],
   ['sched', '일정·마감'], ['week', '앞으로 7일'], ['stock', '증시'], ['news', '시사'], ['cheer', '응원'], ['etc', '그 밖에'],
+  ['feedback', '얌 피드백'],
 ];
 export const SECTION_KEYS = SECTIONS.map(([k]) => k);
 export const STATUS = { ok: '확인 완료·변경 없음', changed: '변경 있음', unknown: '미확인' };
@@ -31,7 +32,8 @@ export const STATUS = { ok: '확인 완료·변경 없음', changed: '변경 있
 export const OWNERS = { class: ['du'], meal: ['du'], drink: ['du'], cheer: ['du'], sched: ['mu'], week: ['mu'] };
 export const GATHER = { sections: ['weather', 'stock', 'news'], from: ['pik', 'mu', 'ttat'], by: 'du' };
 export const MAIN = 'mu';
-export const writersOf = section => OWNERS[section] || (GATHER.sections.includes(section) ? [...GATHER.from, GATHER.by] : AGENTS);
+// 얌 피드백 칸(2026-12-18 대표님 요청): 일주일 실험 동안 날짜별로 마음에 안 드는 점을 대표님이 적어 둔다. 비서는 읽기만 한다.
+export const writersOf = section => section === 'feedback' ? ['admin'] : OWNERS[section] || (GATHER.sections.includes(section) ? [...GATHER.from, GATHER.by] : AGENTS);
 // 음성 파일 번호와 보기용 화면 칸(파일 이름 01-title.mp3 ~ 10-cheer.mp3). title은 머리(제목·한 줄 요약).
 export const AUDIO_PARTS = ['title', 'weather', 'drink', 'class', 'meal', 'sched', 'week', 'stock', 'news', 'cheer'];
 export const AUDIO_BY = ['mu'];
@@ -145,6 +147,22 @@ export async function morningWrite(DB, viewer, input, at = Date.now()) {
     if (!exists) return fail('그날 자료가 없어요.', 404);
     await DB.prepare('UPDATE morning_days SET kept=?, kept_at=? WHERE date=?').bind(kept ? 1 : 0, kept ? at : null, date).run();
     return json({ date, kept }, 200);
+  }
+
+  // 얌 피드백: 대표님만, 지난 날짜에도 적을 수 있다. 빈 내용으로 보내면 지운다.
+  if (action === 'feedback') {
+    if (viewer !== 'admin') return fail('피드백은 대표님만 적을 수 있어요.', 403);
+    const body = clip(input.body);
+    if (len(body) > MAX_BODY) return fail('피드백은 ' + MAX_BODY + '자까지예요.');
+    if (!body) {
+      await DB.prepare('DELETE FROM morning_entries WHERE date=? AND section=? AND author=?').bind(date, 'feedback', 'admin').run();
+      return json({ date, section: 'feedback', cleared: true }, 200);
+    }
+    await DB.batch([ensureDay,
+      DB.prepare('INSERT INTO morning_entries(date,section,author,status,body,source,as_of,notified,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ' +
+        'ON CONFLICT(date,section,author) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at')
+        .bind(date, 'feedback', 'admin', 'ok', body, '', '', 0, at, at)]);
+    return json({ date, section: 'feedback' }, 201);
   }
 
   // 비서가 쓰는 건 오늘과 어제, 내일(늦게 온 자료는 다음 날로)까지만.
