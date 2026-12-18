@@ -135,6 +135,7 @@
     .main-table th:nth-child(2), .main-table td:nth-child(2) { width: 8%; text-align: center; }
     .main-table th:nth-child(3), .main-table td:nth-child(3) { width: 58%; }
     .main-table th:nth-child(4), .main-table td:nth-child(4) { width: 24%; text-align: center; }
+    .main-table.split-duty :is(th,td):nth-child(n+4) { width: 12%; text-align: center; }
     .plan { line-height: 1.45; }
     .summary-table th:nth-child(1), .summary-table td:nth-child(1) { width: 9%; text-align: center; }
     .summary-table th:nth-child(2), .summary-table td:nth-child(2) { width: 12%; text-align: center; }
@@ -3751,9 +3752,21 @@
       </section>`;
     }
 
+    const EMPTY_DUTY_COLOR = "#E2E5E9";
+
+    function downloadTable(rows) {
+      const [head, ...body] = rows;
+      const titles = head.map(label => `<th>${label}</th>`).join("");
+      const lines = body.map(row => "<tr>" + row.map((value, col) => {
+        const shade = col >= 3 && !value.trim() ? ` style="background-color:${EMPTY_DUTY_COLOR}"` : "";
+        return `<td${shade}>${escapeHtml(value).replace(/\r\n?|\n/g, "<br>")}</td>`;
+      }).join("") + "</tr>").join("");
+      return `<table class="main-table${head.length === 5 ? " split-duty" : ""}"><thead><tr>${titles}</tr></thead><tbody>${lines}</tbody></table>`;
+    }
+
     function fullHtml(documentHtml) {
       const styles = [...document.querySelectorAll("style")].map((style) => style.textContent).join("\n");
-      return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>휴가 중 교육활동 계획 표</title><style>${styles}</style></head><body><main><div class="preview-shell"><section class="doc">${latestTableHtml || documentHtml}</section></div></main></body></html>`;
+      return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>휴가 중 교육활동 계획 표</title><style>${styles}</style></head><body><main><div class="preview-shell"><section class="doc">${documentHtml}</section></div></main></body></html>`;
     }
 
     function onClick(id, handler) {
@@ -3961,7 +3974,7 @@
         if (navigator.clipboard?.write && window.ClipboardItem) {
           await navigator.clipboard.write([
             new ClipboardItem({
-              "text/html": new Blob([`<!doctype html><html><body>${latestTableHtml}</body></html>`], { type: "text/html" }),
+              "text/html": new Blob([`<!doctype html><html><body>${downloadTable(rows)}</body></html>`], { type: "text/html" }),
               "text/plain": new Blob([plain], { type: "text/plain" })
             })
           ]);
@@ -3996,9 +4009,9 @@
     });
 
     onClick("downloadBtn", () => {
-      rebuildExportHtml();
-      if (!latestDocumentHtml) return;
-      const blob = new Blob([fullHtml(latestDocumentHtml)], { type: "text/html;charset=utf-8" });
+      const rows = currentRowsForDownload();
+      if (!rows.length) return;
+      const blob = new Blob([fullHtml(downloadTable(rows))], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -4008,8 +4021,8 @@
     });
 
     onClick("downloadXlsBtn", () => {
-      rebuildExportHtml();
-      if (!latestTableHtml) return;
+      const rows = currentRowsForDownload();
+      if (!rows.length) return;
       const xls = `<!doctype html>
 <html>
 <head>
@@ -4018,10 +4031,10 @@
     table { border-collapse: collapse; }
     th, td { border: 1px solid #000; padding: 4px; font-family: "Malgun Gothic"; font-size: 10pt; mso-number-format:"\\@"; }
     th { background: #e8ddef; text-align: center; font-weight: 700; }
-    td:nth-child(1), td:nth-child(2), td:nth-child(4) { text-align: center; }
+    td:nth-child(1), td:nth-child(2), td:nth-child(n+4) { text-align: center; }
   </style>
 </head>
-<body>${latestTableHtml}</body>
+<body>${downloadTable(rows)}</body>
 </html>`;
       const blob = new Blob([xls], { type: "application/vnd.ms-excel;charset=utf-8" });
       const url = URL.createObjectURL(blob);
@@ -4057,7 +4070,9 @@
         const noteCell = (notesByDay.get(key) || []).join("\n");
         if (isTwoPerDay) {
           const people = payload.assignments.get(key) || [];
-          rows.push([dateCell, weekdayCell, noteCell, personName(people[0]), personName(people[1])]);
+          const extras = people.slice(2).map(personName).filter(Boolean);
+          const activity = extras.length ? [noteCell, "추가 근무 " + extras.join(", ")].filter(Boolean).join("\n") : noteCell;
+          rows.push([dateCell, weekdayCell, activity, personName(people[0]), personName(people[1])]);
         } else {
           rows.push([
             dateCell,
@@ -4122,7 +4137,7 @@
         setStatus("인쇄 창이 차단되었습니다. 팝업을 허용한 뒤 다시 눌러 주세요.", true);
         return;
       }
-      win.document.write(fullHtml(latestDocumentHtml));
+      win.document.write(fullHtml(latestTableHtml || latestDocumentHtml));
       win.document.close();
       win.focus();
       win.print();

@@ -8,7 +8,7 @@ const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
   script.slice(script.indexOf("    function currentRowsForDownload("), script.indexOf('    onClick("downloadCsvBtn"')) +
   script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
-  "\nreturn { exclusionRows, readStaff, classifyStaff, applyStaffModes, removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
+  "\nreturn { downloadTable, unzipEntries, exclusionRows, readStaff, classifyStaff, applyStaffModes, removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -441,4 +441,14 @@ test("근무표에서 끌면 서로 교환하고 빈칸으로 이동할 때는 �
   assert.deepEqual([...state.pinnedSlots.get(b.key)], [0]);
   move(empty, empty, "가");
   assert.equal(joinedNames(state).length, 3);
+});
+
+test("엑셀과 HTML은 배정이 비어 있는 근무 칸에만 색을 넣는다", () => {
+  const { downloadTable } = planner();
+  const result = downloadTable([["월/일","요일","교육 활동 계획","오전","오후"],
+    ["1/1","금","","",""], ["1/2","토","<활동>","가",""], ["1/3","일","","가","가"]]);
+  assert.equal(result.match(/background-color/g).length, 3);
+  assert.match(result, /&lt;활동&gt;<\/td><td>가<\/td><td style="background-color:#E2E5E9">/);
+  assert.match(downloadTable([["월/일","요일","교육 활동 계획","근무교사"],["1/1","금","",""]]),
+    /<td><\/td><td style="background-color:#E2E5E9"><\/td>/);
 });
