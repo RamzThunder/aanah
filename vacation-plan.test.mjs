@@ -8,7 +8,7 @@ const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
   script.slice(script.indexOf("    function currentRowsForDownload("), script.indexOf('    onClick("downloadCsvBtn"')) +
   script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
-  "\nreturn { removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
+  "\nreturn { readStaff, classifyStaff, applyStaffModes, removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -331,4 +331,45 @@ test("이전 표의 2월 충돌만 해제하고 1월과 다른 사람의 고정 
   assert.deepEqual([...state.pinnedSlots.get("2027-2-1")], [1]);
   assert.deepEqual([...state.pinnedSlots.get("2027-1-29")], [0]);
   assert.equal(planner().removeFebruaryConflicts(state), "");
+});
+
+test("명렬의 실무원과 실무사는 수동만으로 분류하고 개인 설정이 직위 기본값을 덮어쓴다", () => {
+  const app = planner({});
+  const rows = ["교무실무원", "교육 실무사", "행정실무원", "교사", "주무관", "사서교사"].map(
+    (role, i) => [String(i + 1), role, String(i + 1), "", ""]);
+  const roster = app.readStaff(rows, true);
+  const defaults = app.classifyStaff(roster, new Map(), false, true);
+  assert.deepEqual(defaults.map(p => p.mode), ["manual", "manual", "manual", "auto", "exclude", "auto"]);
+  const changed = app.classifyStaff(roster, new Map([["4", "exclude"], ["5", "manual"], ["2", "auto"]]), false, true);
+  assert.deepEqual(names(app.initialRotation(changed, "summer").queue), ["6", "2"]);
+  assert.match(app.renderRoster(defaults), /data-duty-name="1"/);
+});
+
+test("수동만 선택하면 고정되지 않은 과거 근무만 빠지고 제외된 직원의 자리는 비워진다", () => {
+  const app = planner({});
+  const roster = app.classifyStaff(staff, new Map([["가", "manual"], ["나", "exclude"]]), false, true);
+  const state = { assignments: new Map([["d1", [staff[0], staff[1]]], ["d2", [staff[0]]]]),
+    pinnedSlots: new Map([["d1", new Set([1])], ["d2", new Set([0])]]), nextStaff: staff[0], nextQueueNames: names(staff) };
+  assert.equal(app.applyStaffModes(state, roster), 2);
+  assert.deepEqual(state.assignments.get("d1"), [null, null]);
+  assert.equal(state.pinnedSlots.has("d1"), false);
+  assert.equal(state.assignments.get("d2")[0].mode, "manual");
+  assert.equal(state.nextStaff.name, "다");
+  assert.deepEqual(names(state.staff), ["가", "다", "라"]);
+});
+
+test("통합 및 단일 방학에서 여러 차례 돌아도 수동 직원은 지정한 오후 한 칸만 맡는다", () => {
+  const app = planner({});
+  const roster = app.classifyStaff(staff, new Map([["나", "manual"]]), false, true);
+  const { queue } = app.initialRotation(roster, "winter_endterm");
+  const key = "2027-1-5";
+  for (const generate of [app.combinedRotation, app.regenerateTeachers]) {
+    for (const candidates of [queue, []]) {
+      const result = generate(candidates, new Map(), 2, new Date(2027,0,4), new Date(2027,0,8),
+        new Set(), new Map([[key, [null, roster[1]]]]), new Map([[key, new Set([1])]]), new Set(), new Map());
+      assert.equal(result.assignments.get(key)[1].name, "나");
+      assert.equal(joinedNames(result).filter(name => name === "나").length, 1);
+      assert.equal(result.queueNames.includes("나"), false);
+    }
+  }
 });

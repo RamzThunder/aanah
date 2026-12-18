@@ -562,6 +562,12 @@
       padding: 8px 9px;
       text-align: left;
     }
+    .mode-row { display: grid; grid-template-columns: 1fr 1.3fr minmax(128px, 1fr); gap: 8px; align-items: center; margin: 0; padding: 7px 4px; border-bottom: 1px solid var(--line); }
+    .mode-row[hidden] { display: none; }
+    .mode-row span + span { color: var(--muted); font-weight: 500; }
+    #staffModeRows { max-height: 48vh; overflow: auto; }
+    #staffModeDialog, #staffDutyDialog { width: min(620px, calc(100vw - 24px)); }
+    .staff-counts .manual-duty { padding: 4px 7px; font-size: 11px; width: auto; margin: 0; background: #e4eefc; color: #164986; }
     dialog.tool-dialog {
       width: min(920px, calc(100vw - 32px));
       max-height: min(760px, calc(100vh - 32px));
@@ -858,8 +864,10 @@
       </label>
       <label class="check">
         <input id="excludeNonTeachers" type="checkbox" checked>
-        교사가 아닌 직원(실무사·주무관 등)은 명렬에서 빼기
+        그 외 직원(주무관 등)은 명렬에서 빼기
       </label>
+      <button id="staffModeBtn" type="button" class="secondary" disabled>직원 배정 설정</button>
+      <p class="hint">계획서 생성 후 명렬 전체를 설정할 수 있습니다. 실무원·실무사는 기본적으로 수동 배정만 가능합니다.</p>
       <p class="hint">입력한 시작 순번부터 이전 방학 미근무자를 먼저 배정합니다. 자리가 남으면 같은 시작 순번부터 이전 근무자를 배정합니다.</p>
 
       <button id="generateBtn">계획서 생성</button>
@@ -889,6 +897,25 @@
     </main>
   </div>
 
+  <dialog class="tool-dialog no-print" id="staffModeDialog">
+    <div class="dialog-head"><h2 class="panel-title">직원 배정 설정</h2>
+      <button type="button" class="secondary dialog-close-btn" id="cancelStaffModes">취소</button></div>
+    <div class="dialog-body">
+      <p class="hint">전체 방학에 적용합니다. ‘수동만’은 직접 지정한 근무만 유지하고, ‘제외’는 배정 명렬에서 뺍니다. 개인 설정이 직위별 기본값보다 우선합니다.</p>
+      <input type="text" id="staffModeSearch" placeholder="이름, 직위, 교과 검색" aria-label="교직원 검색">
+      <div id="staffModeRows"></div>
+    </div>
+    <div class="dialog-actions"><button type="button" id="saveStaffModes">설정 저장</button></div>
+  </dialog>
+  <dialog class="tool-dialog no-print" id="staffDutyDialog">
+    <div class="dialog-head"><h2 class="panel-title"><span id="staffDutyName"></span> 근무 지정</h2>
+      <button type="button" class="secondary dialog-close-btn" id="cancelStaffDuty">취소</button></div>
+    <div class="dialog-body">
+      <label for="staffDutySlot">근무 일자와 시간</label><select id="staffDutySlot"></select>
+      <p class="hint">근무자가 있으면 교체합니다. 지정한 자리는 순번을 다시 생성해도 유지됩니다.</p>
+    </div>
+    <div class="dialog-actions"><button type="button" id="saveStaffDuty">근무 지정</button></div>
+  </dialog>
   <script src="/forClass/google-drive-sync.js"></script>
   <script>
     const WEEKDAYS_KO = ["일", "월", "화", "수", "목", "금", "토"];
@@ -897,6 +924,7 @@
     const dec = new TextDecoder("utf-8");
     const SETTINGS_KEY = "vacationPlanSettings";
     const MANUAL_UNAVAILABLE_KEY = "vacationPlanManualUnavailable";
+    const STAFF_MODES_KEY = "vacationPlanStaffModes";
     const JANUARY_KEY = "vacationPlanJanuaryPriority";
     const SEMESTER_EXCLUSION_KEY = "vacationPlanSemesterExclusion";
     const PINNED_ASSIGNMENTS_KEY = "vacationPlanPinnedAssignments";
@@ -1353,6 +1381,7 @@
     }
 
     function initialRotation(staff, type) {
+      staff = staff.filter(person => !person.mode || person.mode === "auto");
       const previous = findPreviousVacationRecord(type);
       const startNo = Number($("startNo").value || 3);
       const startIndex = Math.max(0, staff.findIndex((person) => person.no >= startNo));
@@ -1523,10 +1552,134 @@
     }
 
     // 직위 칸에 이 말이 들어가면 교사가 아닌 직원으로 본다. 「영양교사」·「사서교사」는 교사라 걸리지 않는다.
-    const NON_TEACHER_ROLE = /실무사|주무관|행정|공무직|조리|돌봄|전담사|사회복무|지킴이|당직|미화|시설|운전|경비|영양사|원어민|강사/;
+    const NON_TEACHER_ROLE = /실무[원사]|주무관|행정|공무직|조리|돌봄|전담사|사회복무|지킴이|당직|미화|시설|운전|경비|영양사|원어민|강사/;
 
     function isNonTeacher(person) {
-      return NON_TEACHER_ROLE.test(String(person?.role || ""));
+      return NON_TEACHER_ROLE.test(String(person?.role || "").replace(/\s/g, ""));
+    }
+
+    const STAFF_MODE_LABELS = { auto: "자동 배정", manual: "수동만", exclude: "제외" };
+
+    function defaultStaffMode(person, includeAdmin, excludeOthers) {
+      if (isAdmin(person)) return includeAdmin ? "auto" : "manual";
+      if (/실무[원사]/.test(String(person.role || "").replace(/\s/g, ""))) return "manual";
+      return excludeOthers && isNonTeacher(person) ? "exclude" : "auto";
+    }
+
+    function classifyStaff(source, modes, includeAdmin, excludeOthers) {
+      return source.map(person => {
+        const fallback = defaultStaffMode(person, includeAdmin, excludeOthers);
+        const override = modes.get(person.name);
+        const mode = Object.hasOwn(STAFF_MODE_LABELS, override) ? override : fallback;
+        return { ...person, mode };
+      });
+    }
+
+    function configuredStaff(source) {
+      const modes = new Map(Object.entries(readJsonStorage(STAFF_MODES_KEY, {})));
+      return classifyStaff(source, modes, $("includeAdmin").checked, $("excludeNonTeachers").checked);
+    }
+
+    // 수동 직원은 사용자가 지정한 고정 자리만 남긴다. 예전 자동 배정표는 다시 불러오지 않는다.
+    function applyStaffModes(state, roster) {
+      const visible = roster.filter(person => person.mode !== "exclude");
+      const byName = new Map(visible.map(person => [person.name, person]));
+      let removed = 0;
+      for (const [key, people] of state.assignments) {
+        const pins = state.pinnedSlots.get(key);
+        people.forEach((old, index) => {
+          if (!old) return;
+          const person = byName.get(old.name);
+          if (!person || (person.mode === "manual" && !pins?.has(index))) {
+            people[index] = null;
+            pins?.delete(index);
+            removed++;
+          } else {
+            people[index] = person;
+          }
+        });
+        if (pins && !pins.size) state.pinnedSlots.delete(key);
+      }
+      state.staff = visible;
+      const queue = (state.nextQueueNames || []).filter(name => byName.get(name)?.mode === "auto");
+      state.nextQueueNames = queue;
+      if (byName.get(state.nextStaff?.name)?.mode !== "auto") state.nextStaff = byName.get(queue[0]) || null;
+      return removed;
+    }
+
+    function refreshStaffModes() {
+      if (!latestState) return;
+      const removed = applyStaffModes(latestState, configuredStaff(latestState.sourceStaff));
+      refreshInteractiveOutput();
+      const manual = latestState.staff.filter(person => person.mode === "manual").length;
+      setStatus(`직원 설정 저장 완료 · 자동 배정 ${latestState.staff.length - manual}명 · 수동만 ${manual}명 · 제외 ${latestState.sourceStaff.length - latestState.staff.length}명\n` +
+        (removed ? `기존 배정 ${removed}건을 미리보기에서 뺐습니다. 순번을 다시 생성한 뒤 브라우저에 저장하세요.` :
+          "수동만으로 설정한 직원은 명렬에서 ‘날짜 지정’을 누르거나 근무 칸에 끌어 놓으세요."));
+    }
+
+    function openStaffSettings() {
+      if (!latestState) return;
+      const modes = readJsonStorage(STAFF_MODES_KEY, {});
+      $("staffModeSearch").value = "";
+      $("staffModeRows").innerHTML = latestState.sourceStaff.map((person, index) => {
+        const fallback = defaultStaffMode(person, $("includeAdmin").checked, $("excludeNonTeachers").checked);
+        const options = Object.entries(STAFF_MODE_LABELS).map(([value, label]) =>
+          `<option value="${value}"${modes[person.name] === value ? " selected" : ""}>${label}</option>`).join("");
+        return `<label class="mode-row"><span>${person.no}. ${escapeHtml(person.name)}</span>
+          <span>${escapeHtml(person.role)} ${escapeHtml(person.subject)}</span>
+          <select data-mode-index="${index}" aria-label="${escapeAttr(person.name)} 배정 설정">
+            <option value="">기본 · ${STAFF_MODE_LABELS[fallback]}</option>${options}
+          </select></label>`;
+      }).join("");
+      $("staffModeDialog").showModal();
+    }
+
+    function saveStaffSettings() {
+      const modes = new Map(Object.entries(readJsonStorage(STAFF_MODES_KEY, {})));
+      for (const select of $("staffModeRows").querySelectorAll("select")) {
+        const name = latestState.sourceStaff[select.dataset.modeIndex].name;
+        if (select.value) modes.set(name, select.value);
+        else modes.delete(name);
+      }
+      writeJsonStorage(STAFF_MODES_KEY, Object.fromEntries(modes));
+      $("staffModeDialog").close();
+      refreshStaffModes();
+    }
+
+    function openStaffDuty(name) {
+      const person = findStaff(name);
+      if (person?.mode !== "manual") return;
+      const select = $("staffDutySlot");
+      select.replaceChildren();
+      for (const day of planDays(latestState)) {
+        const key = ymd(day);
+        if ([0, 6].includes(day.getDay()) || latestState.holidays.has(key) ||
+            excludedInFebruary(day, name, latestState.january.names)) continue;
+        const people = latestState.assignments.get(key) || [];
+        if (!isAdmin(person) && people.some(item => item?.name === name)) continue;
+        for (let slot = 0; slot < latestState.teachersPerDay; slot++) {
+          if (isUnavailableForSlot(latestState.unavailableByDay, key, name, slotKeyForIndex(slot, latestState.teachersPerDay))) continue;
+          const current = people[slot]?.name;
+          const label = `${day.getMonth()+1}/${day.getDate()} (${WEEKDAYS_KO[day.getDay()]}) ${slotLabel(slot, latestState.teachersPerDay)} · ${current || "빈자리"}`;
+          const option = new Option(label + (isPinnedSlot(key, slot) ? " (고정)" : ""), key + "|" + slot);
+          option.disabled = isPinnedSlot(key, slot);
+          select.add(option);
+        }
+      }
+      const available = [...select.options].filter(option => !option.disabled);
+      if (!available.length) return showToast("지정할 수 있는 근무 칸이 없습니다.");
+      select.value = (available.find(option => option.text.endsWith("빈자리")) || available[0]).value;
+      $("staffDutyName").textContent = name;
+      $("staffDutyDialog").showModal();
+    }
+
+    function pinManualAssignments(key) {
+      const people = latestState.assignments.get(key) || [];
+      people.forEach((person, index) => {
+        if (person?.mode !== "manual") return;
+        if (!latestState.pinnedSlots.has(key)) latestState.pinnedSlots.set(key, new Set());
+        latestState.pinnedSlots.get(key).add(index);
+      });
     }
 
     function readStaff(rows, includeAdmin) {
@@ -2098,7 +2251,6 @@
 
     function regenerateTeachers(staff, unavailableByDay, teachersPerDay, vacationStart, vacationEnd, holidays, currentAssignments, pinnedSlots, januaryNames = new Set(), previousCounts = new Map()) {
       const assignments = new Map();
-      if (!staff.length) return { assignments, counts: new Map(), nextStaff: null };
       // 근무 제외로 건너뛴 사람은 다음 근무 가능일까지 대기 순서를 유지한다.
       const queue = [...staff];
       // 이미 고정된 사람을 1월 우선 대상으로 다시 뽑지 않는다.
@@ -2220,6 +2372,10 @@
       if (!latestState) return;
       const slot = Number(index);
       if (!Number.isInteger(slot)) return;
+      if (latestState.assignments.get(key)?.[slot]?.mode === "manual") {
+        showToast("수동 지정 근무는 × 버튼으로 해제하세요.");
+        return;
+      }
       if (!latestState.pinnedSlots.has(key)) latestState.pinnedSlots.set(key, new Set());
       const slots = latestState.pinnedSlots.get(key);
       if (slots.has(slot)) slots.delete(slot);
@@ -2339,6 +2495,26 @@
         return;
       }
       const people = latestState.assignments.get(key) || [];
+      if (people[replaceIndex]?.mode === "manual") {
+        showToast("수동 지정된 근무는 × 버튼으로 먼저 해제하세요.");
+        return;
+      }
+      if (person.mode === "manual") {
+        const day = parseYmd(key);
+        if (!latestState.assignments.has(key) || [0, 6].includes(day.getDay()) || latestState.holidays.has(key)) {
+          showToast("근무일에만 지정할 수 있습니다.");
+          return;
+        }
+        if (!Number.isInteger(replaceIndex)) replaceIndex = people.findIndex(item => !item);
+        if (replaceIndex < 0 || replaceIndex >= latestState.teachersPerDay || isPinnedSlot(key, replaceIndex)) {
+          showToast("고정되지 않은 근무 칸을 선택하세요.");
+          return;
+        }
+        if (!isAdmin(person) && people.some(item => item?.name === name)) {
+          showToast("이미 해당 날짜에 배정되어 있습니다.");
+          return;
+        }
+      }
       if (Number.isInteger(replaceIndex)) {
         if (isUnavailableForSlot(latestState.unavailableByDay, key, person.name, slotKeyForIndex(replaceIndex, latestState.teachersPerDay))) {
           setStatus(`${person.name}은 해당 날짜의 ${slotLabel(replaceIndex, latestState.teachersPerDay) || "근무"} 제외 대상입니다.`, true);
@@ -2354,6 +2530,7 @@
           people[replaceIndex] = { ...person };
         }
         latestState.assignments.set(key, people);
+        pinManualAssignments(key);
         savePinnedAssignments();
         refreshInteractiveOutput();
         return;
@@ -2410,8 +2587,8 @@
           <span class="staff-no">${person.no}</span>
           <span class="staff-name">${escapeHtml(person.name)}</span>
           <span class="staff-role">${escapeHtml(person.role || "-")}</span>
-          ${january?.year ? `<label class="jan-option"><input type="checkbox" data-jan-name="${escapeAttr(person.name)}" aria-label="${escapeAttr(person.name)} 1월 우선"${january.names.has(person.name) ? " checked" : ""}>1월 우선</label>` : ""}
-          <span class="staff-counts">${excludedBadge}${countBadges}</span>
+          ${january?.year && (person.mode !== "manual" || january.names.has(person.name)) ? `<label class="jan-option"><input type="checkbox" data-jan-name="${escapeAttr(person.name)}" aria-label="${escapeAttr(person.name)} 1월 우선"${january.names.has(person.name) ? " checked" : ""}>1월 우선</label>` : ""}
+          <span class="staff-counts">${person.mode === "manual" ? `<button class="manual-duty" type="button" data-duty-name="${escapeAttr(person.name)}">수동만 · 날짜 지정</button>` : ""}${excludedBadge}${countBadges}</span>
         </div>`;
       }).join("");
       return rows || `<p class="hint">검색 결과가 없습니다.</p>`;
@@ -2979,6 +3156,13 @@
         return;
       }
       latestState.assignments = assignments;
+      if (personA.mode === "manual" || personB.mode === "manual") {
+        if (personA.mode === "manual") latestState.pinnedSlots.get(slotA.key)?.delete(slotA.index);
+        if (personB.mode === "manual") latestState.pinnedSlots.get(slotB.key)?.delete(slotB.index);
+        pinManualAssignments(slotA.key);
+        pinManualAssignments(slotB.key);
+        savePinnedAssignments();
+      }
       addSwapHistory({
         personA: personName(personA),
         personB: personName(personB),
@@ -2999,9 +3183,7 @@
       }
       saveSettings();
       rebuildUnavailableState();
-      const rotationStaff = $("includeAdmin").checked
-        ? latestState.staff
-        : latestState.staff.filter((person) => !isAdmin(person));
+      const rotationStaff = latestState.staff.filter(person => person.mode === "auto");
       const teachersPerDay = Number($("teachersPerDay").value) === 2 ? 2 : 1;
       const { queue, startText, previousCounts } = initialRotation(rotationStaff, latestState.vacationType);
       const combined = latestState.vacationType === "winter_endterm";
@@ -3057,6 +3239,7 @@
         inputCache: readJsonStorage(INPUT_CACHE_KEY, {}),
         manualActivities: readJsonStorage(MANUAL_ACTIVITIES_KEY, {}),
         manualUnavailable: readJsonStorage(MANUAL_UNAVAILABLE_KEY, {}),
+        staffModes: readJsonStorage(STAFF_MODES_KEY, {}),
         januaryPriority: readJsonStorage(JANUARY_KEY, {}),
         semesterExclusion: readJsonStorage(SEMESTER_EXCLUSION_KEY, {}),
         pinnedAssignments: readJsonStorage(PINNED_ASSIGNMENTS_KEY, {}),
@@ -3093,6 +3276,7 @@
       inputCache: INPUT_CACHE_KEY,
       manualActivities: MANUAL_ACTIVITIES_KEY,
       manualUnavailable: MANUAL_UNAVAILABLE_KEY,
+      staffModes: STAFF_MODES_KEY,
       januaryPriority: JANUARY_KEY,
       semesterExclusion: SEMESTER_EXCLUSION_KEY,
       pinnedAssignments: PINNED_ASSIGNMENTS_KEY,
@@ -3216,6 +3400,10 @@
 
     function bindInteractiveEvents() {
       const preview = $("preview");
+      $("staffList")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-duty-name]");
+        if (button) openStaffDuty(button.dataset.dutyName);
+      });
       $("staffList")?.addEventListener("change", (event) => {
         const name = event.target.dataset.janName;
         if (!name) return;
@@ -3548,20 +3736,18 @@
           hwpxName: staffFile?.name || inputCache.hwpxName || "저장된 명렬 자료"
         });
         const parsedStaff = readStaff(hwpxRows, true);
-        const excludedNonTeachers = $("excludeNonTeachers").checked ? parsedStaff.filter(isNonTeacher) : [];
-        const allStaff = parsedStaff.filter((person) => !excludedNonTeachers.includes(person));
-        // 지난 배정에 남아 있던 교사가 아닌 직원도 다시 불러오지 않는다.
-        const excludedNames = new Set(excludedNonTeachers.map((person) => person.name));
-        const rotationStaff = $("includeAdmin").checked ? allStaff : allStaff.filter((person) => !isAdmin(person));
+        const roster = configuredStaff(parsedStaff);
+        const allStaff = roster.filter(person => person.mode !== "exclude");
+        const rotationStaff = roster.filter(person => person.mode === "auto");
         const holidays = parseHolidays($("holidays").value, vacationStart);
         const { activities: sourceActivities, unavailable } = splitSections(xlsxRows, vacationStart);
         const manualActivities = buildManualActivities(vacationType, vacationStart);
         const activities = [...sourceActivities, ...manualActivities];
-        const staffNames = allStaff.map((s) => s.name);
+        const staffNames = parsedStaff.map((s) => s.name);
         // 파일(엑셀)에서 파싱된 근무 제외일은 sourceUnavailableByDay로 남겨두고, 수동 설정(manualUnavailableByName)이
         // 같은 날짜에 대해 있으면 그 값이 우선하도록 한다 (mergeUnavailableByDay가 파일 값을 대체함).
         const sourceUnavailableByDay = buildUnavailableByDay(unavailable, staffNames, vacationStart, vacationEnd);
-        const manualUnavailableByName = normalizeManualUnavailable(loadManualUnavailable(), allStaff, vacationStart, vacationEnd);
+        const manualUnavailableByName = normalizeManualUnavailable(loadManualUnavailable(), parsedStaff, vacationStart, vacationEnd);
         for (const map of [holidays, sourceUnavailableByDay, ...manualUnavailableByName.values()]) {
           for (const key of map.keys()) if (!assignments.has(key)) map.delete(key);
         }
@@ -3572,7 +3758,7 @@
         const unavailableByDay = mergeUnavailableByDay(sourceUnavailableByDay, effectiveManualUnavailableByName, vacationStart, vacationEnd);
         // 지난번에 생성/저장된 전체 순번(스냅샷)을 먼저 복원한 뒤, 실제로 고정(핀)된 자리는 그 위에 덮어써서
         // "계획서 생성"만 눌러도 지난 배정 내용이 그대로 다시 뜨도록 한다.
-        const savedSnapshot = loadAssignmentsSnapshot(allStaff, vacationStart, vacationEnd, teachersPerDay);
+        const savedSnapshot = loadAssignmentsSnapshot(rotationStaff, vacationStart, vacationEnd, teachersPerDay);
         // 주말·공휴일로 지정된 날은 지난 배정(스냅샷·고정 근무)을 불러오지 않는다. 공휴일을 새로 적고 생성하면 그날 근무자가 빠진다.
         const isOffDay = (key) => {
           if (!assignments.has(key)) return true;
@@ -3584,7 +3770,7 @@
           if (isOffDay(key)) continue;
           const target = assignments.get(key) || [];
           people.forEach((person, index) => {
-            if (!personName(person) || excludedNames.has(personName(person)) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
+            if (!personName(person) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
             target[index] = person;
           });
           assignments.set(key, target);
@@ -3594,7 +3780,7 @@
           if (isOffDay(key)) continue;
           const target = assignments.get(key) || [];
           people.forEach((person, index) => {
-            if (!personName(person) || excludedNames.has(personName(person)) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
+            if (!personName(person) || isUnavailableForSlot(unavailableByDay, key, personName(person), slotKeyForIndex(index, teachersPerDay))) return;
             target[index] = person;
           });
           assignments.set(key, target);
@@ -3626,7 +3812,10 @@
           teachersPerDay,
           periods
         });
+        latestState.sourceStaff = parsedStaff;
         latestState.splitExclusions = splitExclusions;
+        applyStaffModes(latestState, roster);
+        $("staffModeBtn").disabled = false;
         const conflictNote = removeFebruaryConflicts(latestState);
         configureExportRange(latestState);
         selectedStaffName = "";
@@ -3640,13 +3829,29 @@
         $("downloadSummaryXlsBtn").disabled = false;
         $("downloadBtn").disabled = false;
         $("printBtn").disabled = false;
-        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료${conflictNote ? "\n" + conflictNote : ""}\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)${excludedNonTeachers.length ? `\n교사가 아닌 직원 ${excludedNonTeachers.length}명 제외(${excludedNonTeachers.map((person) => person.role).join(", ")})` : ""}\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n${startText}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
+        setStatus(`${VACATION_LABELS[vacationType] || "휴가"} 계획서 양식 생성 완료${conflictNote ? "\n" + conflictNote : ""}\n명렬 ${allStaff.length}명(순번 대상 ${rotationStaff.length}명)\n수동만 ${allStaff.length - rotationStaff.length}명 · 명렬 제외 ${roster.length - allStaff.length}명\n교육활동 ${activities.length}건(수동 ${manualActivities.length}건)\n배정 제외자료 ${unavailable.length}건\n공휴일 ${holidays.size}건\n${startText}\n저장된 고정 근무 ${[...pinnedSlots.values()].reduce((sum, slots) => sum + slots.size, 0)}건`);
       } catch (error) {
         console.error(error);
         setStatus(error.message || String(error), true);
       }
     });
 
+    $("staffModeBtn").addEventListener("click", openStaffSettings);
+    $("cancelStaffModes").addEventListener("click", () => $("staffModeDialog").close());
+    $("saveStaffModes").addEventListener("click", saveStaffSettings);
+    $("staffModeSearch").addEventListener("input", event => {
+      const keyword = norm(event.target.value);
+      for (const row of $("staffModeRows").children) {
+        row.hidden = ![...row.querySelectorAll("span")].some(span => span.textContent.includes(keyword));
+      }
+    });
+    $("cancelStaffDuty").addEventListener("click", () => $("staffDutyDialog").close());
+    $("saveStaffDuty").addEventListener("click", () => {
+      const slot = parseSwapSlot($("staffDutySlot").value);
+      if (!slot) return;
+      $("staffDutyDialog").close();
+      addAssignment(slot.key, $("staffDutyName").textContent, slot.index);
+    });
     onClick("regenerateBtn", regenerateCurrentAssignments);
     onClick("saveStateBtn", saveCurrentStateToBrowser);
     onClick("backupStateBtn", downloadBackup);
@@ -3878,6 +4083,7 @@
         if (id === "vacationType") applyVacationDateSettings($("vacationType").value);
         saveSettings();
         if (id === "vacationType") renderSwapHistory();
+        if (id === "includeAdmin" || id === "excludeNonTeachers") refreshStaffModes();
       });
     });
 
@@ -3887,7 +4093,7 @@
     // 선생님 본인 드라이브의 「평가 도구 모음」 폴더에 JSON 파일 하나로 저장한다.
     // 드라이브 파일 내용은 설정 백업과 같은 localStorage 항목들이다.
     const DRIVE_PULLED_KEY = "vacationPlanDrivePulled";
-    const DRIVE_CONTENT_FIELDS = ["inputCache", "manualActivities", "manualUnavailable", "semesterExclusion", "januaryPriority", "pinnedAssignments", "assignmentsSnapshot", "vacationRecords", "swapHistory"];
+    const DRIVE_CONTENT_FIELDS = ["inputCache", "manualActivities", "manualUnavailable", "semesterExclusion", "staffModes", "januaryPriority", "pinnedAssignments", "assignmentsSnapshot", "vacationRecords", "swapHistory"];
 
     function driveBuild() {
       const data = { version: 1 };
