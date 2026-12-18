@@ -80,7 +80,7 @@ test('비서는 칸마다 자기 자료를 넣고 고치고, 얌은 한 장으�
   assert.equal(data.entries.find(e => e.section === 'weather').notified, true);
   assert.equal(data.day.delete_after, '2027-01-02');
   assert.deepEqual(data.days, [{ date: '2026-12-18', kept: false, summarized: false, entries: 3 }]);
-  assert.deepEqual(data.sections.map(s => s.key), ['weather', 'drink', 'class', 'meal', 'sched', 'week', 'stock', 'news', 'cheer', 'etc']);
+  assert.deepEqual(data.sections.map(s => s.key), ['weather', 'drink', 'class', 'meal', 'sched', 'week', 'stock', 'news', 'cheer', 'etc', 'feedback']);
   const sec = Object.fromEntries(data.sections.map(s => [s.key, s]));
   assert.deepEqual(sec.class.writers, ['du']);
   assert.deepEqual(sec.sched.writers, ['mu']);
@@ -243,5 +243,22 @@ test('음성 주소: 바이트 그대로 올리고 받는다', async () => {
   assert.equal((await onRequest({ request: req('fixture-du', 'GET', '&audio=4&date=' + date), env })).status, 404);
   assert.equal((await onRequest({ request: req('fixture-mu', 'POST', '&audio=4', mp3(MAX_AUDIO_BYTES + 10)), env })).status, 413);
   assert.equal((await onRequest({ request: req('nobody', 'GET', '&audio=3'), env })).status, 401);
+  sql.close();
+});
+
+test('얌 피드백은 대표님만 날짜별로 적고 고치고 지운다', async () => {
+  const { sql, DB, write } = await setup();
+  const t = at(14, 0);
+  assert.equal((await write('mu', { action: 'feedback', body: '비서가 적음' }, t))[0], 403);
+  assert.equal((await write('admin', { action: 'feedback', body: '증시 타일이 줄글이라 보기 어려움' }, t))[0], 201);
+  assert.equal((await write('admin', { action: 'feedback', date: '2026-12-17', body: '어제 것도 적을 수 있음' }, t))[0], 201, '지난 날짜에도 적는다');
+  let data = await loadMorning(DB, 'mu', {}, t);
+  assert.deepEqual(data.sections.find(s => s.key === 'feedback').writers, ['admin']);
+  assert.equal(data.entries.find(e => e.section === 'feedback').body, '증시 타일이 줄글이라 보기 어려움');
+  assert.equal((await write('admin', { action: 'feedback', body: '고친 피드백' }, t + 60e3))[0], 201);
+  assert.equal((await loadMorning(DB, 'admin', {}, t)).entries.find(e => e.section === 'feedback').body, '고친 피드백');
+  assert.equal((await write('admin', { action: 'feedback', body: '  ' }, t + 120e3))[0], 200, '비우면 지운다');
+  data = await loadMorning(DB, 'admin', {}, t);
+  assert.equal(data.entries.some(e => e.section === 'feedback'), false);
   sql.close();
 });
