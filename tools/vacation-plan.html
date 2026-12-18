@@ -562,6 +562,15 @@
       padding: 8px 9px;
       text-align: left;
     }
+    #exclusionsDialog { width: min(760px, calc(100vw - 24px)); }
+    #exclusionsFilters { display: flex; gap: 5px; flex-wrap: wrap; margin: 12px 0; }
+    #exclusionsFilters button { margin: 0; padding: 6px 9px; width: auto; font-size: 12px; }
+    #exclusionsFilters button[aria-pressed="true"] { background: var(--accent-dark); color: white; }
+    #exclusionsList { list-style: none; margin: 10px 0 0; padding: 0; max-height: 48vh; overflow: auto; font-size: 13px; }
+    #exclusionsList li { display: grid; grid-template-columns: minmax(105px, 33%) 1fr; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--line); }
+    #exclusionsList strong { display: block; margin-bottom: 3px; }
+    #exclusionsList p, #exclusionsList strong + span { color: var(--muted); font-size: 12px; margin: 5px 0 0; line-height: 1.55; }
+    #exclusionsList .staff-count { display: inline-block; margin-bottom: 2px; font-size: 11px; }
     .mode-row { display: grid; grid-template-columns: 1fr 1.3fr minmax(128px, 1fr); gap: 8px; align-items: center; margin: 0; padding: 7px 4px; border-bottom: 1px solid var(--line); }
     .mode-row[hidden] { display: none; }
     .mode-row span + span { color: var(--muted); font-weight: 500; }
@@ -866,7 +875,10 @@
         <input id="excludeNonTeachers" type="checkbox" checked>
         그 외 직원(주무관 등)은 명렬에서 빼기
       </label>
-      <button id="staffModeBtn" type="button" class="secondary" disabled>직원 배정 설정</button>
+      <div class="row">
+        <button id="staffModeBtn" type="button" class="secondary" disabled>직원 배정 설정</button>
+        <button id="exclusionsBtn" type="button" class="secondary" disabled>제외 명단</button>
+      </div>
       <p class="hint">계획서 생성 후 명렬 전체를 설정할 수 있습니다. 실무원·실무사는 기본적으로 수동 배정만 가능합니다.</p>
       <p class="hint">입력한 시작 순번부터 이전 방학 미근무자를 먼저 배정합니다. 자리가 남으면 같은 시작 순번부터 이전 근무자를 배정합니다.</p>
 
@@ -897,6 +909,17 @@
     </main>
   </div>
 
+  <dialog class="tool-dialog no-print" id="exclusionsDialog" aria-labelledby="exclusionsTitle">
+    <div class="dialog-head"><h2 id="exclusionsTitle" class="panel-title">제외 명단</h2>
+      <button type="button" class="secondary dialog-close-btn" id="closeExclusions">닫기</button></div>
+    <div class="dialog-body">
+      <strong id="exclusionsTarget"></strong>
+      <p class="hint">여러 사유가 겹쳐도 전체 인원은 한 번만 셉니다. ‘수동만’은 지정한 날에 근무할 수 있습니다.</p>
+      <div id="exclusionsFilters" role="group" aria-label="제외 사유"></div>
+      <input type="text" id="exclusionsSearch" placeholder="번호, 이름, 직위, 교과 검색" aria-label="제외 명단 검색">
+      <ul id="exclusionsList"></ul>
+    </div>
+  </dialog>
   <dialog class="tool-dialog no-print" id="staffModeDialog">
     <div class="dialog-head"><h2 class="panel-title">직원 배정 설정</h2>
       <button type="button" class="secondary dialog-close-btn" id="cancelStaffModes">취소</button></div>
@@ -1615,6 +1638,78 @@
       setStatus(`직원 설정 저장 완료 · 자동 배정 ${latestState.staff.length - manual}명 · 수동만 ${manual}명 · 제외 ${latestState.sourceStaff.length - latestState.staff.length}명\n` +
         (removed ? `기존 배정 ${removed}건을 미리보기에서 뺐습니다. 순번을 다시 생성한 뒤 브라우저에 저장하세요.` :
           "수동만으로 설정한 직원은 명렬에서 ‘날짜 지정’을 누르거나 근무 칸에 끌어 놓으세요."));
+    }
+
+    // 화면에서 숨긴 직원도 원본 명렬에서 찾고, 여러 제외 사유는 한 줄에 모은다.
+    function exclusionRows(state, roster) {
+      const days = planDays(state);
+      const dates = effectiveUnavailableByNameForDisplay(state);
+      const includesFebruary = days.some(day => day.getMonth() === 1);
+      const rows = [];
+      for (const person of roster) {
+        const { name, mode } = person;
+        const reasons = new Map();
+        if (mode === "exclude") reasons.set("exclude", "명렬 제외");
+        if (mode === "manual") reasons.set("manual", "수동만");
+        if (state.semesterExcludedNames.has(name)) {
+          reasons.set("vacation", "이번 방학 전체 제외");
+        } else {
+          const parts = (state.periods || []).filter(part => state.splitExclusions.get(name)?.has(ymd(part.start)));
+          if (parts.length) reasons.set("vacation", parts.map(part => VACATION_LABELS[part.type]).join("·") + " 제외");
+        }
+        if (includesFebruary && state.january.names.has(name)) reasons.set("february", "1월 우선 · 2월 제외");
+        const excludedDays = dates.get(name);
+        const details = [];
+        if (excludedDays) {
+          for (const day of days) {
+            const slots = excludedDays.get(ymd(day));
+            if (!slots?.size) continue;
+            const label = formatUnavailableSlots(slots, state.teachersPerDay);
+            details.push(`${day.getMonth()+1}/${day.getDate()}${label && label !== "종일" && label !== "오전/오후" ? " " + label : ""}`);
+          }
+        }
+        if (details.length) reasons.set("dates", `제외일 ${details.length}일`);
+        if (reasons.size) rows.push({ person, reasons, details });
+      }
+      return rows;
+    }
+
+    function openExclusions() {
+      if (!latestState) return;
+      const rows = exclusionRows(latestState, configuredStaff(latestState.sourceStaff));
+      const filters = { all: "전체", exclude: "명렬 제외", manual: "수동만", vacation: "방학 제외", february: "2월 제외", dates: "날짜별 제외" };
+      const dialog = $("exclusionsDialog");
+      $("exclusionsTarget").textContent = vacationTarget(latestState);
+      $("exclusionsSearch").value = "";
+      const bar = $("exclusionsFilters");
+      bar.innerHTML = Object.entries(filters).map(([key, label]) => {
+        const count = key === "all" ? rows.length : rows.filter(row => row.reasons.has(key)).length;
+        return `<button type="button" class="secondary" data-category="${key}" aria-pressed="${key === "all"}">${label} ${count}명</button>`;
+      }).join("");
+      let category = "all";
+      function renderList() {
+        const query = norm($("exclusionsSearch").value);
+        const matches = rows.filter(({ person, reasons }) =>
+          (category === "all" || reasons.has(category)) &&
+          [person.no, person.name, person.role, person.subject].some(value => String(value || "").includes(query)));
+        $("exclusionsList").innerHTML = matches.map(({ person, reasons, details }) => `
+          <li><div><strong>${person.no}. ${escapeHtml(person.name)}</strong>
+            <span>${escapeHtml(person.role)} ${escapeHtml(person.subject)}</span></div>
+            <div>${[...reasons].map(([key, label]) => `<span class="staff-count ${key === "manual" ? "staff-count-winter" : "staff-count-excluded"}">${label}</span>`).join(" ")}
+              ${details.length ? `<p>${details.join(", ")}</p>` : ""}</div>
+          </li>`).join("") || '<li>해당하는 교직원이 없습니다.</li>';
+        $("exclusionsList").scrollTop = 0;
+      }
+      bar.onclick = event => {
+        const button = event.target.closest("[data-category]");
+        if (!button) return;
+        category = button.dataset.category;
+        for (const item of bar.children) item.setAttribute("aria-pressed", String(item === button));
+        renderList();
+      };
+      $("exclusionsSearch").oninput = renderList;
+      renderList();
+      dialog.showModal();
     }
 
     function openStaffSettings() {
@@ -3816,6 +3911,7 @@
         latestState.splitExclusions = splitExclusions;
         applyStaffModes(latestState, roster);
         $("staffModeBtn").disabled = false;
+        $("exclusionsBtn").disabled = false;
         const conflictNote = removeFebruaryConflicts(latestState);
         configureExportRange(latestState);
         selectedStaffName = "";
@@ -3836,6 +3932,8 @@
       }
     });
 
+    $("exclusionsBtn").addEventListener("click", openExclusions);
+    $("closeExclusions").addEventListener("click", () => $("exclusionsDialog").close());
     $("staffModeBtn").addEventListener("click", openStaffSettings);
     $("cancelStaffModes").addEventListener("click", () => $("staffModeDialog").close());
     $("saveStaffModes").addEventListener("click", saveStaffSettings);

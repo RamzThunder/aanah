@@ -8,7 +8,7 @@ const setup = new Function("document", "localStorage", "window",
   script.slice(0, script.indexOf('$("generateBtn").addEventListener')) +
   script.slice(script.indexOf("    function currentRowsForDownload("), script.indexOf('    onClick("downloadCsvBtn"')) +
   script.slice(script.indexOf("    function driveBuild()"), script.indexOf("    function setupDriveSync()")) +
-  "\nreturn { readStaff, classifyStaff, applyStaffModes, removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
+  "\nreturn { exclusionRows, readStaff, classifyStaff, applyStaffModes, removeFebruaryConflicts, combinedPeriods, planDays, splitExclusionsFor, combinedRotation, vacationCountsByName, exportPayload, currentRowsForDownload, renderMainTable, clearVacationRotation, loadAssignmentsSnapshot, loadPinnedAssignments, initialRotation, regenerateTeachers, loadSavedSettings, januarySettings, saveJanuarySettings, renderRoster, driveBuild, driveApply };");
 
 const staff = ["가", "나", "다", "라"].map((name, i) => ({ name, no: i + 1 }));
 const summer = {
@@ -372,4 +372,25 @@ test("통합 및 단일 방학에서 여러 차례 돌아도 수동 직원은 �
       assert.equal(result.queueNames.includes("나"), false);
     }
   }
+});
+
+test("제외 명단은 숨긴 직원과 수동 직원을 구분하고 중복 사유를 한 줄에 모은다", () => {
+  const app = planner({});
+  const roster = app.classifyStaff(staff, new Map([["가","exclude"],["나","manual"]]), false, true);
+  const state = {
+    periods: app.combinedPeriods(new Date(2027,0,28),new Date(2027,0,29),new Date(2027,1,3),new Date(2027,1,4)),
+    teachersPerDay: 2, semesterExcludedNames: new Set(["나"]),
+    splitExclusions: new Map([["다", new Map([["2027-2-3", new Set(["all"])]])]]),
+    january: { names: new Set(["다"]) },
+    sourceUnavailableByDay: new Map([["2027-1-29",new Map([["다",new Set(["am"])]])]]),
+    manualUnavailableByName: new Map([["다",new Map([["2027-1-29",new Set(["pm"])]])],
+      ["라",new Map([["2027-2-1",new Set(["all"])]])]])
+  };
+  const rows = app.exclusionRows(state, roster);
+  assert.deepEqual(rows.map(row => row.person.name), ["가","나","다"]);
+  assert.deepEqual([...rows[0].reasons.keys()], ["exclude"]);
+  assert.deepEqual([...rows[1].reasons.keys()], ["manual","vacation"]);
+  assert.equal(rows[2].reasons.get("vacation"), "학기말방학 제외");
+  assert.deepEqual([...rows[2].reasons.keys()], ["vacation","february","dates"]);
+  assert.deepEqual(rows[2].details, ["1/29 오후"]);
 });
