@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { onRequest } from './functions/api/admin/collab.js';
 import { onRequest as turnsRequest } from './functions/api/collab-turns.js';
 import { sha256 } from './functions/api/_lib.js';
+import { AGENTS } from './collab-roster.mjs';
 import { officeSchema } from './functions/api/_office.js';
 
 function sqliteBinding(sqlite) {
@@ -44,13 +45,43 @@ async function setup() {
 }
 const ADMIN = 'fixture-admin';
 
+test('사무실: 대표님의 @ 없는 새 글은 모두를 부르고, 재전송해도 호출이 한 번만 생긴다', async () => {
+  const { hit, turns } = await setup();
+  const request = { action: 'send', body: '오늘 점심 뭐 먹지', request_id: 'broadcast-1' };
+  const [status, body] = await hit(ADMIN, request);
+  assert.equal(status, 201);
+  assert.deepEqual(body.called, AGENTS);
+  assert.equal(body.group, body.id);
+  const [, replay] = await hit(ADMIN, request);
+  assert.equal(replay.id, body.id);
+  assert.equal(replay.replay, true);
+  for (const agent of AGENTS) {
+    const [turn, ...rest] = await turns(agent);
+    assert.equal(rest.length, 0);
+    assert.equal(turn.group, body.group);
+    assert.equal(turn.phase, 'call');
+    assert.match(turn.text, /모두를 부름/);
+  }
+  const [, list] = await hit(ADMIN);
+  assert.equal(list.messages.length, 1);
+  assert.deepEqual(list.messages[0].calls.map(c => c.role).sort(), [...AGENTS].sort());
+});
+
+test('사무실: 닫힌 대화 인용만으로는 모두를 부르지 않는다', async () => {
+  const { hit, turns } = await setup();
+  const [, original] = await hit(ADMIN, { action: 'send', body: '@듀 다녀오세요' });
+  assert.equal((await hit(ADMIN, { action: 'close', group_id: original.group }))[0], 200);
+  const [status, reply] = await hit(ADMIN, { action: 'send', body: '지난 이야기', quote_id: original.id });
+  assert.equal(status, 201);
+  assert.deepEqual(reply.called, []);
+  assert.equal(reply.group, null);
+  assert.deepEqual(await turns(), []);
+});
+
 test('사무실: 부른 비서만 답하고, 열려 있는 동안 여러 번 주고받는다', async () => {
   const { hit, turns } = await setup();
-  // 아무도 안 부른 말
-  let [status, body] = await hit(ADMIN, { action: 'send', body: '오늘 점심 뭐 먹지' });
-  assert.equal(status, 201); assert.deepEqual(body.called, []);
   // 비서는 아무도 안 부르는 말을 먼저 꺼낼 수 없다
-  [status, body] = await hit('fixture-du', { action: 'send', body: '저요!' });
+  let [status, body] = await hit('fixture-du', { action: 'send', body: '저요!' });
   assert.equal(status, 403);
   // @듀, @mu 부름 → 한 대화에 호출 둘
   [status, body] = await hit(ADMIN, { action: 'send', body: '@듀 @mu 이 공문 마감 확인해 줄래요?' });
@@ -58,7 +89,7 @@ test('사무실: 부른 비서만 답하고, 열려 있는 동안 여러 번 주
   const callMsg = body.id;
   assert.equal(body.group, callMsg);
   let [, list] = await hit('fixture-du');
-  assert.equal(list.messages.length, 2);
+  assert.equal(list.messages.length, 1);
   assert.equal(list.mine.length, 1);
   assert.equal(list.mine[0].turn, true);
   const duCall = list.mine[0].id;
@@ -189,6 +220,8 @@ test('대표님이 열린 대화의 말을 인용하면(@ 없이) 그 대화에 
   assert.equal((await turns('du')).length, 0);
   const [status, body] = await hit(ADMIN, { action: 'send', body: '앞부분은 내일까지 돼요?', quote_id: du.id });
   assert.equal(status, 201); assert.equal(body.group, called.group);
+  assert.deepEqual(body.called, []);
+  assert.equal((await turns('ttat')).length, 0, '안 불렸던 땃에게 호출을 만들지 않는다');
   assert.equal((await turns('du'))[0].phase, 'reply');
   assert.equal((await turns('mu')).length, 0, '인용하지 않은 뮤는 깨우지 않는다');
 });
@@ -272,8 +305,10 @@ test('같이 검토: 담당이 2명까지 부탁 → 검토 따로 → 마무리
 });
 
 test('읽을 맥락: 부른 말 + 앞 10개 + 안 읽은 말, 마지막 읽은 자리는 답한 뒤에만', async () => {
-  const { hit } = await setup();
-  for (let i = 1; i <= 14; i++) await hit(ADMIN, { action: 'send', body: '혼잣말 ' + i });
+  const { hit, sql } = await setup();
+  await hit(ADMIN);
+  const oldMessage = sql.prepare("INSERT INTO office_messages(created_at,author,body,kind,request_id) VALUES(1,'admin',?,'msg',?)");
+  for (let i = 1; i <= 14; i++) oldMessage.run('혼잣말 ' + i, 'legacy-plain-' + i);
   const [, called] = await hit(ADMIN, { action: 'send', body: '@핔 위 얘기 정리해 줘요', quote_id: 3 });
   let [, list] = await hit('fixture-pik');
   const call = list.mine[0].id;

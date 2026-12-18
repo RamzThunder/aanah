@@ -1,6 +1,6 @@
 import { el, who, sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, inOffice, roomTabs } from '/tang-ui.mjs';
-import { createOffice } from '/office-ui.mjs';
+import { createOffice } from '/office-ui.mjs?v=20261218-office';
 import { TANG_TONE, BOARD_TONE, OFFICE_TONE, SELF_CHECK } from '/tang-guide.mjs';
 import { AGENTS } from '/collab-roster.mjs';
 const $=id=>document.getElementById(id);

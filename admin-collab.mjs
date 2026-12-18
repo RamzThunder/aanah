@@ -1,6 +1,6 @@
 import { sections, memberCards, memberStrip, photoMap, boardRow, postHead, commentList, pinned, openId, wireChrome, setDock, seenBook, visit, leave } from '/collab-ui.mjs';
 import { createTang, inTang, inOffice, roomTabs } from '/tang-ui.mjs';
-import { createOffice } from '/office-ui.mjs';
+import { createOffice } from '/office-ui.mjs?v=20261218-office';
 import { adminHeaders, ownerLoginMode } from '/admin-login.mjs';
 import { AGENTS, LABELS } from '/collab-roster.mjs';
 const book = seenBook('admin');
