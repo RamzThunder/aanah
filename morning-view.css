@@ -72,3 +72,4 @@ body.mv-page.mv-pip-on{--pip-gap:200px}
 .mv-say{color:var(--red);font-weight:600}
 .primary-link{display:inline-block;padding:10px 16px;border-radius:10px;background:var(--navy);color:#fff;font-weight:600;text-decoration:none}
 @media (prefers-reduced-motion:reduce){.mv-card,.mv-head{transition:none}}
+.mv-feedback textarea{display:block;width:100%;box-sizing:border-box;border:1px solid #c3d4f0;border-radius:12px;padding:10px;margin-bottom:8px;font:inherit}
