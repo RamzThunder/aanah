@@ -377,7 +377,7 @@ test('member cards: boss intro by default, each assistant edits only their own c
     return {status:r.status,data:await r.json()};
   }
   const members=(await call('du')).data.members;
-  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃','핔','젬']);
+  assert.deepEqual(members.map(m=>m.name),['얌','듀','뮤','땃','핔','젬','벋']);
   // 마지막 확인 시각: 열어 본 비서만 남고, 얌은 없다.
   assert.ok(members[1].last_seen>Date.now()-60000);
   assert.equal(members[2].last_seen,null);

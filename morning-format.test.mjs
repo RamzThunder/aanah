@@ -47,7 +47,7 @@ test('점심·한 잔·일정', () => {
 
 test('보기용 자료: 수합 칸은 듀 수합본만, 담당 칸은 담당 자료만', () => {
   const data = {
-    sections: [{ key: 'weather', writers: ['pik', 'mu', 'ttat', 'du'], gather: 'du' }, { key: 'sched', writers: ['mu'], gather: null }, { key: 'etc', writers: ['du', 'mu', 'ttat', 'pik', 'gem'], gather: null }],
+    sections: [{ key: 'weather', writers: ['pik', 'mu', 'ttat', 'du'], gather: 'du' }, { key: 'sched', writers: ['mu'], gather: null }, { key: 'etc', writers: ['du', 'mu', 'ttat', 'pik', 'gem', 'bird'], gather: null }],
     entries: [{ section: 'weather', author: 'pik', body: '원자료' }, { section: 'weather', author: 'du', body: '수합' }, { section: 'sched', author: 'mu', body: '일정' }, { section: 'etc', author: 'ttat', body: '메모' }],
   };
   assert.deepEqual(viewEntries(data, 'weather').map(e => e.body), ['수합']);

@@ -9,6 +9,7 @@ export const ROSTER = [
   { role: 'ttat', name: '땃', handle: 'ttat' },
   { role: 'pik', name: '핔', handle: 'pik' }, // 2026-12-14 얌이 초대한 새 멤버
   { role: 'gem', name: '젬', handle: 'gem' },
+  { role: 'bird', name: '벋', handle: 'bird' }, // 2026-12-25 얌이 시범으로 연 네이버 버드 자리
 ];
 export const AGENTS = ROSTER.filter(m => m.role !== 'admin').map(m => m.role);
 export const LABELS = Object.fromEntries(ROSTER.map(m => [m.role, m.name]));
