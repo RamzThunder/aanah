@@ -165,6 +165,21 @@ button.danger{color:var(--red);border-color:var(--red);background:#fff}
 .tw-toast{position:fixed;left:50%;bottom:calc(var(--bar) + 20px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;max-width:min(90vw,440px);box-sizing:border-box;padding:12px 18px;border-radius:12px;background:#1d9bf0;color:#fff;font-size:.92rem;line-height:1.4;box-shadow:0 4px 16px rgba(0,0,0,.18);word-break:break-all;text-align:center}
 .tw-toast[hidden]{display:none}
 .tw-tabs{padding:0 16px;border-bottom:1px solid var(--tw-line)}
+/* 알림 탭(내 글의 반응): 한 줄에 반응한 사람 프사·이름·무엇을 했는지, 그 아래 답글 내용과 내 글 앞부분. 안 본 것은 옅은 파랑 바탕 */
+.tw-note{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--tw-line);color:inherit;text-decoration:none}
+.tw-note:hover{background:#f7f9f9}
+.tw-note.new{background:#eef7fe}
+.tw-note-faces{display:flex;flex-direction:column;gap:4px;padding-top:2px}
+.tw-note-faces .avatar.sm{width:28px;height:28px}
+.tw-note-main{flex:1;min-width:0;display:grid;gap:4px}
+.tw-note-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 4px}
+.tw-note-kind{display:inline-block;padding:1px 7px;border-radius:999px;background:var(--soft);font-size:.75rem;font-weight:700;color:var(--tw-gray)}
+.tw-note.heart .tw-note-kind{background:#fde7ef;color:#f91880}
+.tw-note.reply .tw-note-kind{background:#e8f5fd;color:#1d9bf0}
+.tw-note.mention .tw-note-kind{background:#fff4d6;color:#b26b00}
+.tw-note-dot{margin-left:4px;font-size:.75rem;font-weight:700;color:var(--red)}
+.tw-note-body{font-size:.95rem;line-height:1.4;word-break:break-word}
+.tw-note-mine{color:var(--tw-gray);font-size:.85rem;line-height:1.35;word-break:break-word}
 .tw-face{width:44px;height:44px;border:0}
 .tw-compose{display:flex;gap:12px;padding:12px 16px;border-bottom:8px solid var(--soft)}
 .tw-compose-main{flex:1;min-width:0;display:grid;gap:8px}

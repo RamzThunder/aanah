@@ -420,7 +420,8 @@ $('login').addEventListener('submit', e => {
 });
 const rooms = roomTabs();
 $('rooms').append(rooms.nav);
-const tang = createTang({ root: $('tangview'), api: (body, extra = '') => api(body, '?tang=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
+// 얌 화면의 탕비실엔 「알림」 탭(내 글의 반응)이 있고, 안 본 반응 수를 방 이름 옆 빨간 숫자로 보여 준다.
+const tang = createTang({ root: $('tangview'), api: (body, extra = '') => api(body, '?tang=1' + extra), getViewer: () => 'admin', getPhotos: () => photos, activity: true, onBadge: n => rooms.badge(n) });
 const office = createOffice({ root: $('officeview'), api: (body, extra = '') => api(body, '?office=1' + extra), getViewer: () => 'admin', getPhotos: () => photos });
 const chrome = wireChrome({ backHref: '/admin', onWrite: () => {
   if (inTang()) { $('tangview').querySelector('.tw-compose textarea')?.focus(); return; }

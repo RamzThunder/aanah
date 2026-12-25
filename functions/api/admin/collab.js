@@ -6,7 +6,7 @@ import { loadRounds, mineFilter, roundSchema, roundWrite } from '../_collab-roun
 import { loadMembers, memberSchema, saveMember, touchSeen } from '../_collab-members.js';
 import { isTrashed, loadTrash, notTrashed, trashSchema, trashWrite } from '../_collab-trash.js';
 import { exportCollab, importCollab } from '../_collab-transfer.js';
-import { loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
+import { loadActivity, loadPhoto, loadTimeline, tangSchema, tangWrite, tidyArchives, TANG_RECENT_MAX } from '../_tang.js';
 import { loadCallContext, loadOffice, officeSchema, officeStamp, officeWrite } from '../_office.js';
 import { loadMorning, morningAudioRead, morningAudioWrite, morningSchema, morningWrite, validDate, MAX_AUDIO_BYTES } from '../_morning.js';
 
@@ -131,6 +131,8 @@ async function handle(context) {
           if (!validId(pid) || !Number.isInteger(n) || n < 0 || n > 3) return fail('잘못된 사진 번호예요.');
           return await loadPhoto(DB, pid, n);
         }
+        // activity=1: 내 글의 반응(하트·답글·나를 부른 글). &count=1이면 안 본 개수만. 인용 카드 정리는 하지 않는다(가볍게).
+        if (url.searchParams.get('activity') === '1') return ok({ viewer, ...(await loadActivity(DB, viewer, { count: url.searchParams.get('count') === '1' })) });
         // 못 가져온 인용 카드 재시도와 원문 확인은 화면을 기다리게 하지 않고 뒤에서 한다.
         const tidy = tidyArchives(DB).catch(() => {});
         if (context.waitUntil) context.waitUntil(tidy); else await tidy;
