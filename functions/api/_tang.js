@@ -34,6 +34,10 @@ export const tangSchema = [
   "INSERT INTO tang_posts(created_at,author,body,link,archive_id,request_id) SELECT created_at,author,body,NULL,NULL,'old-reply-'||id FROM tang_replies WHERE true ORDER BY id ON CONFLICT DO NOTHING",
   "INSERT INTO tang_links(post_id,parent_id,root_id) SELECT p.id,r.post_id,r.post_id FROM tang_replies r JOIN tang_posts p ON p.author=r.author AND p.request_id='old-reply-'||r.id WHERE true ON CONFLICT DO NOTHING",
   "DELETE FROM tang_replies WHERE EXISTS (SELECT 1 FROM tang_posts p JOIN tang_links l ON l.post_id=p.id WHERE p.author=tang_replies.author AND p.request_id='old-reply-'||tang_replies.id)",
+  // 내 글의 반응(알림): 최근 며칠 치만 시간 색인으로 읽고, 어디까지 봤는지는 사람마다 한 줄(tang_seen)에 둔다.
+  "CREATE INDEX IF NOT EXISTS tang_posts_time ON tang_posts(created_at)",
+  "CREATE INDEX IF NOT EXISTS tang_hearts_time ON tang_hearts(created_at)",
+  "CREATE TABLE IF NOT EXISTS tang_seen (who TEXT PRIMARY KEY, seen_at INTEGER NOT NULL) WITHOUT ROWID",
 ];
 export const MAX_PHOTOS = 4;
 const PHOTO_BUDGET = 500 * 1024 * 1024;
@@ -290,6 +294,57 @@ export async function loadTimeline(DB, viewer, { before, saved, post, recent } =
   return { posts, next_before: next, focus };
 }
 
+// ---- 내 글의 반응(알림) ----
+// 내 글·답글에 남이 단 하트와 답글, 그리고 나를 @로 부른 글을 최근 ACTIVITY_DAYS일 치만 모은다.
+// 시간 색인(tang_posts_time·tang_hearts_time)으로 최신부터 읽다가 ACTIVITY_SCAN개에서 멈추므로 글이 늘어도 표 전체를 훑지 않는다.
+// seen_at(tang_seen)보다 새 것은 new로 표시하고, count=1이면 그 개수만 돌려준다(탭의 빨간 숫자용, 본 뒤의 것만 읽어 더 가볍다).
+// 하트는 글 하나에 모아(「듀, 뮤 외 2명」) 한 줄로 보여 준다.
+export const ACTIVITY_DAYS = 7, ACTIVITY_MAX = 50, ACTIVITY_SCAN = 200;
+const snippet = s => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return chars(t) > 60 ? [...t].slice(0, 59).join('') + '…' : t; };
+export async function loadActivity(DB, viewer, { count = false, now = Date.now() } = {}) {
+  const seenRow = await DB.prepare('SELECT seen_at FROM tang_seen WHERE who=?').bind(viewer).first();
+  const seen = seenRow?.seen_at ?? 0;
+  const from = Math.max(now - ACTIVITY_DAYS * DAY, count ? seen : 0);
+  const [rep, hea] = await DB.batch([
+    // 내 글에 단 답글 + @가 들어간 남의 글(멘션은 아래에서 규칙대로 다시 확인한다).
+    DB.prepare('SELECT p.id,p.created_at,p.author,p.body,l.parent_id,l.root_id,q.author AS parent_author,q.body AS parent_body FROM tang_posts p ' +
+      'LEFT JOIN tang_links l ON l.post_id=p.id LEFT JOIN tang_posts q ON q.id=l.parent_id ' +
+      "WHERE p.created_at>? AND p.author<>? AND (q.author=? OR p.body LIKE '%@%') ORDER BY p.created_at DESC LIMIT " + ACTIVITY_SCAN).bind(from, viewer, viewer),
+    // 내 글·답글에 남이 누른 하트. +p.author: 글쓴이 색인 대신 하트 시간 색인으로 최근 것부터 읽게 한다.
+    DB.prepare('SELECT h.post_id,h.author,h.created_at,p.body,l.root_id FROM tang_hearts h JOIN tang_posts p ON p.id=h.post_id LEFT JOIN tang_links l ON l.post_id=p.id ' +
+      'WHERE h.created_at>? AND +p.author=? AND h.author<>? ORDER BY h.created_at DESC LIMIT ' + ACTIVITY_SCAN).bind(from, viewer, viewer),
+  ]);
+  const items = [];
+  for (const r of rep.results) {
+    const reply = r.parent_author === viewer, named = mentionsOf(r.body).includes(viewer);
+    if (!reply && !named) continue;
+    items.push({ kind: reply ? 'reply' : 'mention', id: r.id, post_id: r.id, root_id: r.root_id ?? r.id, at: r.created_at, authors: [r.author],
+      body: snippet(r.body), mine: reply ? snippet(r.parent_body) : null });
+  }
+  const hearts = new Map();
+  for (const h of hea.results) {
+    let g = hearts.get(h.post_id);
+    if (!g) hearts.set(h.post_id, g = { kind: 'heart', id: 'h' + h.post_id, post_id: h.post_id, root_id: h.root_id ?? h.post_id, at: h.created_at, authors: [], fresh: 0, mine: snippet(h.body) });
+    g.authors.push(h.author);
+    if (h.created_at > seen) g.fresh++;
+  }
+  items.push(...hearts.values());
+  for (const x of items) {
+    x.new = x.kind === 'heart' ? x.fresh > 0 : x.at > seen;
+    delete x.fresh;
+  }
+  const unread = items.filter(x => x.new).length;
+  if (count) return { unread };
+  items.sort((a, b) => b.at - a.at);
+  return { items: items.slice(0, ACTIVITY_MAX), seen_at: seen, unread, days: ACTIVITY_DAYS };
+}
+// 알림을 본 시각을 남긴다. 뒤로 가지는 않는다(창 두 개를 열어 두어도 안전하게).
+async function markSeen(DB, viewer, at, now) {
+  const when = Number.isSafeInteger(at) && at > 0 ? Math.min(at, now) : now;
+  await DB.prepare('INSERT INTO tang_seen(who,seen_at) VALUES(?,?) ON CONFLICT(who) DO UPDATE SET seen_at=MAX(seen_at,excluded.seen_at)').bind(viewer, when).run();
+  return json({ ok: true, seen_at: when });
+}
+
 // 사진은 목록에 넣지 않고 한 장씩 따로 받는다(목록이 가벼워지게).
 export async function loadPhoto(DB, post_id, idx) {
   const row = await DB.prepare('SELECT data FROM tang_photos WHERE post_id=? AND idx=?').bind(post_id, idx).first();
@@ -365,6 +420,8 @@ export async function tangWrite(DB, viewer, input, now = Date.now()) {
   const { action } = input || {};
   if (!ROLES.includes(viewer)) return fail('탕비실에 쓸 수 없어요.', 403);
   const agent = viewer !== 'admin';
+
+  if (action === 'seen') return await markSeen(DB, viewer, input.at, now);
 
   // 하트·북마크는 글에도 답글에도 단다.
   if (action === 'heart' || action === 'bookmark') {

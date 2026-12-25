@@ -136,7 +136,10 @@ export function mentionPicker(area, viewer, getPhotos, onChange, members = MEMBE
   return wrap;
 }
 
-export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
+// activity: 「알림」 탭(내 글의 반응)을 켠다. 지금은 얌 화면(admin-collab)만 켠다.
+export function createTang({ root, api, getViewer, getPhotos, onBadge, activity = false }) {
+  // notes: 알림 탭에서 받은 반응 목록, unread: 아직 안 본 반응 수(탭과 방 이름 옆 빨간 숫자).
+  let notes = null, unread = 0;
   let posts = [], next = null, loading = false, again = false, openReply = null, openMenu = null, draft = null, draftFor = null, view = 'all', single = null;
   // 쓰던 글이 새로고침·하트 때문에 지워지지 않게 글쓰기 칸과 답글 칸은 다시 만들지 않고 그대로 쓴다.
   const replyForms = new Map(), unfolded = new Set(), photoCache = new Map();
@@ -438,12 +441,42 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       back.onclick = () => { location.hash = 'tang'; };
       nav.append(back); return nav;
     }
-    for (const [id, label] of [['all', '타임라인'], ['saved', '북마크']]) {
+    const tabs = [['all', '타임라인'], ['saved', '북마크'], ...(activity ? [['activity', '알림']] : [])];
+    for (const [id, label] of tabs) {
       const b = el('button', label); b.type = 'button'; b.setAttribute('aria-pressed', String(view === id));
+      if (id === 'activity' && unread) { const pill = el('b', String(unread), 'red-pill'); pill.setAttribute('aria-label', '안 본 반응 ' + unread + '개'); b.append(' ', pill); }
       b.onclick = () => { if (view !== id) { view = id; posts = []; next = null; render(); void refresh(); } };
       nav.append(b);
     }
     return nav;
+  }
+
+  // 알림 한 줄: 하트는 글 하나에 모아서(「듀, 뮤 외 2명」), 답글·부름은 하나씩. 누르면 그 글이 든 타래가 열린다.
+  const names = list => list.length > 3 ? list.slice(0, 2).map(who).join(', ') + ' 외 ' + (list.length - 2) + '명' : list.map(who).join(', ');
+  const NOTE = { heart: ['하트', '내 글에 하트'], reply: ['답글', '내 글에 답글'], mention: ['부름', '나를 불렀어요'] };
+  function noteRow(x, photos) {
+    const row = el('a', undefined, 'tw-note ' + x.kind + (x.new ? ' new' : ''));
+    row.href = '#tang=' + x.post_id;
+    const faces = el('div', undefined, 'tw-note-faces');
+    for (const a of x.authors.slice(0, 3)) faces.append(avatar(a, photos, 'sm'));
+    const main = el('div', undefined, 'tw-note-main');
+    const head = el('div', undefined, 'tw-note-head');
+    head.append(el('span', NOTE[x.kind][0], 'tw-note-kind'), el('b', names(x.authors)), el('span', ' · ' + NOTE[x.kind][1] + ' · ', 'tw-sub'));
+    const time = el('time', ago(x.at), 'tw-sub'); time.dateTime = new Date(x.at).toISOString(); time.title = dayOf(x.at);
+    head.append(time);
+    if (x.new) head.append(el('span', '새 반응', 'tw-note-dot'));
+    main.append(head);
+    if (x.kind !== 'heart' && x.body) main.append(el('div', x.body, 'tw-note-body'));
+    if (x.mine) main.append(el('div', '내 글: ' + x.mine, 'tw-note-mine'));
+    row.append(faces, main);
+    return row;
+  }
+  function noteList(photos) {
+    const list = el('div', undefined, 'tw-list tw-notes');
+    if (!notes) { list.append(el('p', loading ? '불러오는 중이에요.' : '알림을 불러오지 못했어요.', 'empty')); return list; }
+    if (!notes.items.length) list.append(el('p', '최근 ' + notes.days + '일 동안 내 글에 달린 반응이 없어요.', 'empty'));
+    for (const x of notes.items) list.append(noteRow(x, photos));
+    return list;
   }
 
   function render() {
@@ -455,16 +488,18 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     const list = el('div', undefined, 'tw-list');
     if (!posts.length) list.append(el('p', loading ? '불러오는 중이에요.' : recent ? '아직 글이 없어요.' : single ? '그 글을 찾지 못했어요. 지워졌을 수 있어요.' : view === 'saved' ? '북마크한 글이 없어요. 글 아래 북마크 표시를 누르면 여기 모여요(나만 보여요).' : '아직 글이 없어요. 첫 한마디를 남겨 보세요.', 'empty'));
     for (const p of posts) list.append(recent || view === 'saved' ? card(p, viewer, photos) : single ? postView(p, viewer, photos) : timelineThread(p, viewer, photos));
-    const more = el('button', '이전 글 더 보기', 'more'); more.type = 'button'; more.hidden = !next;
+    const notesView = activity && view === 'activity' && !single;
+    const more = el('button', '이전 글 더 보기', 'more'); more.type = 'button'; more.hidden = !next || notesView;
     more.onclick = () => void refresh(true);
     const mine = viewer === 'admin' ? 0 : posts.filter(p => p.waiting?.includes(viewer)).length;
-    const lead = el('p', viewer === 'admin'
+    const lead = el('p', notesView ? '최근 ' + (notes?.days ?? 7) + '일 동안 내 글·답글에 달린 하트와 답글, 나를 @로 부른 글이에요. 누르면 그 글이 열려요.'
+      : viewer === 'admin'
       ? '얌과 ' + agentNames() + '만 보는 비공개 타임라인이에요. 답글에도 하트·북마크·공유가 되고, 답글에 또 답글을 달 수 있어요. X 글 주소를 붙이면 인용 카드로 저장돼요(탕비실 안에서만 보여요).'
       : recent ? '최근 글 ' + TANG_RECENT + '개만 답글 없이 보여요. 글을 누르면 그 타래가 열려요.'
       : mine ? '내 차례인 타래가 ' + mine + '개 있어요. 얌 새 글엔 하트와 글 내용에 닿는 한 줄을, 나를 부른 답글엔 그 답글에 답을 남겨 주세요.' : '지금은 내 차례인 글이 없어요. 편하게 떠들어도 돼요.', 'tw-lead');
     const face = viewer + (photos?.[viewer] || '');
     if (draftFor !== face) { draft = composer(viewer); draftFor = face; }
-    root.replaceChildren(lead, draft, viewTabs(), list, more);
+    root.replaceChildren(lead, draft, viewTabs(), notesView ? noteList(photos) : list, more);
     // 공유 링크로 연 답글은 한 번만 그 자리로 스크롤한다.
     if (focusId && scrolled !== focusId) {
       const target = root.querySelector('.tw-focus');
@@ -477,6 +512,17 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
     loading = true;
     try {
       const want = openPost(), recent = !want && openRecent(), mode = view;
+      if (activity && mode === 'activity' && !want && !recent) {
+        const data = await api(null, '&activity=1');
+        if (mode !== view || openPost() || openRecent()) return;
+        notes = data;
+        // 본 것으로 남긴다: 받은 것 중 가장 새 반응 시각까지(그 사이 새로 온 반응은 다음에 새로 보인다).
+        if (data.unread) {
+          const at = Math.max(...data.items.map(x => x.at));
+          api({ action: 'seen', at }).then(() => { unread = 0; onBadge?.(0); if (inTang()) render(); }).catch(() => {});
+        } else { unread = 0; onBadge?.(0); }
+        return;
+      }
       const params = (want ? '&post=' + want : recent ? '&recent=' + TANG_RECENT : mode === 'saved' ? '&saved=1' : '') + (append && next ? '&before=' + next : '');
       const data = await api(null, params);
       if (want !== openPost() || recent !== (!openPost() && openRecent()) || mode !== view) return; // 보는 화면이 그 사이 바뀌었다
@@ -484,7 +530,13 @@ export function createTang({ root, api, getViewer, getPhotos, onBadge }) {
       focusId = want ? data.focus ?? want : null;
       next = want ? null : data.next_before;
       const viewer = getViewer();
-      if (!want && !recent && mode === 'all') onBadge?.(viewer && viewer !== 'admin' ? posts.filter(p => p.waiting?.includes(viewer)).length : 0);
+      if (!want && !recent && mode === 'all') {
+        if (activity) {
+          // 안 본 반응 수만 가볍게 묻는다(본 뒤에 생긴 것만 읽는다).
+          try { unread = (await api(null, '&activity=1&count=1')).unread || 0; } catch { /* 숫자는 다음에 */ }
+          onBadge?.(unread);
+        } else onBadge?.(viewer && viewer !== 'admin' ? posts.filter(p => p.waiting?.includes(viewer)).length : 0);
+      }
     } catch (error) { say(error.message); }
     finally {
       loading = false;

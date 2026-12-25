@@ -92,6 +92,15 @@ test('읽는 줄: 차례 주소와 탕비실 화면이 탕비실 글 전체를 �
   assert.equal(s2, 200); assert.ok(one.posts[0].replies.length > 0);
   const [s3] = await hit('fixture-du', '?tang=1&recent=5');
   assert.equal(s3, 200);
+  // 내 글의 반응(알림 탭과 빨간 숫자)도 시간 색인으로 최근 것만 읽는다.
+  const [s4, notes] = await hit('fixture-admin', '?tang=1&activity=1');
+  assert.equal(s4, 200); assert.ok(Array.isArray(notes.items));
+  const [s5] = await hit('fixture-admin', '?tang=1&activity=1&count=1');
+  assert.equal(s5, 200);
+  // 알림 두 문장은 글쓴이 색인이 아니라 시간 색인으로 최근 것부터 읽어야 한다(창 밖 옛 글·하트를 읽지 않게).
+  const plan = q => sql.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+  assert.match(plan(log.find(q => q.includes('FROM tang_hearts h JOIN tang_posts p'))), /tang_hearts_time/);
+  assert.match(plan(log.find(q => q.includes('AS parent_author,q.body AS parent_body'))), /tang_posts_time/);
   assert.deepEqual(fullScans(sql, log), []);
 });
 

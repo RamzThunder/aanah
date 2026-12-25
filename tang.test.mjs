@@ -411,3 +411,77 @@ test('차례 주소가 말투 안내를 같이 준다', async () => {
   const src = await (await import('node:fs/promises')).readFile(new URL('./functions/api/collab-turns.js', import.meta.url), 'utf8');
   assert.match(src, /guide = \{ \.\.\.TANG_GUIDE, decisions \}/);
 });
+
+test('탕비실 알림(내 글의 반응): 하트 모으기, 답글, 부름, 본 표시, 안 본 개수, 7일 창', async () => {
+  const realNow = Date.now;
+  let now = Date.UTC(2026, 11, 25, 3, 0);
+  Date.now = () => now;
+  try {
+    const sql = new DatabaseSync(':memory:');
+    const env = { DB: sqliteBinding(sql), ADMIN_PASSWORD: 'fixture-admin', COLLAB_ENABLED: '1',
+      COLLAB_DU_SHA256: await sha256('fixture-du'), COLLAB_MU_SHA256: await sha256('fixture-mu'), COLLAB_TTAT_SHA256: await sha256('fixture-ttat'), COLLAB_PIK_SHA256: await sha256('fixture-pik'), COLLAB_GEM_SHA256: await sha256('fixture-gem'), COLLAB_BIRD_SHA256: await sha256('fixture-bird') };
+    let n = 0;
+    const hit = async (token, input, query = '') => {
+      const request = new Request('https://aanah.fyi/api/admin/collab?tang=1' + query, {
+        method: input ? 'POST' : 'GET',
+        headers: { authorization: 'Bearer ' + token, ...(input && { 'content-type': 'application/json' }) },
+        body: input ? JSON.stringify({ request_id: 'request-' + (++n), ...input }) : undefined,
+      });
+      const res = await onRequest({ request, env });
+      return [res.status, await res.json()];
+    };
+    const tick = () => { now += 60000; };
+    const notes = async (token = 'fixture-admin') => (await hit(token, null, '&activity=1'))[1];
+    const unread = async (token = 'fixture-admin') => (await hit(token, null, '&activity=1&count=1'))[1].unread;
+
+    const [, old] = await hit('fixture-admin', { action: 'post', body: '아주 예전 글' }); tick();
+    await hit('fixture-du', { action: 'heart', post_id: old.id }); tick();
+    now += 8 * 86400000; // 8일 뒤: 예전 하트는 창 밖
+    assert.deepEqual((await notes()).items, []);
+
+    const [, mine] = await hit('fixture-admin', { action: 'post', body: '오늘 크리스마스 케이크 뭐 먹지' }); tick();
+    await hit('fixture-admin', { action: 'heart', post_id: mine.id }); tick(); // 내 하트는 빠진다
+    for (const t of ['fixture-du', 'fixture-mu', 'fixture-ttat', 'fixture-pik']) { await hit(t, { action: 'heart', post_id: mine.id }); tick(); }
+    const [, rep] = await hit('fixture-du', { action: 'reply', post_id: mine.id, body: '딸기 생크림 가자' }); tick();
+    await hit('fixture-mu', { action: 'reply', post_id: rep.id, body: '듀 말에 한 표' }); tick(); // 듀 답글에 단 답글: 얌 알림 아님
+    await hit('fixture-ttat', { action: 'post', body: '@얌 오늘 차 뭐 마셔?' }); tick(); // 부름
+    await hit('fixture-pik', { action: 'post', body: '메일 a@yam.kr 은 부름 아님' }); tick();
+    const [, myReply] = await hit('fixture-admin', { action: 'reply', post_id: rep.id, body: '좋아 딸기로' }); tick();
+    await hit('fixture-gem', { action: 'heart', post_id: myReply.id }); tick(); // 내 답글에 단 하트도
+
+    let got = await notes();
+    assert.equal(got.seen_at, 0);
+    assert.deepEqual(got.items.map(x => x.kind), ['heart', 'mention', 'reply', 'heart']);
+    const [gemHeart, call, reply, hearts] = got.items;
+    assert.deepEqual(gemHeart.authors, ['gem']);
+    assert.equal(gemHeart.mine, '좋아 딸기로');
+    assert.deepEqual(call.authors, ['ttat']);
+    assert.equal(call.body, '@얌 오늘 차 뭐 마셔?');
+    assert.equal(reply.post_id, rep.id); assert.equal(reply.root_id, mine.id);
+    assert.equal(reply.mine, '오늘 크리스마스 케이크 뭐 먹지');
+    assert.deepEqual(hearts.authors.sort(), ['du', 'mu', 'pik', 'ttat']);
+    assert.ok(got.items.every(x => x.new));
+    assert.equal(got.unread, 4);
+    assert.equal(await unread(), 4);
+
+    // 본 표시: 받은 것 중 가장 새 시각까지. 그 뒤에 온 반응만 새로 센다.
+    assert.equal((await hit('fixture-admin', { action: 'seen', at: gemHeart.at }))[0], 200);
+    assert.equal(await unread(), 0);
+    // 뒤로는 안 간다.
+    await hit('fixture-admin', { action: 'seen', at: 1 });
+    assert.equal(await unread(), 0);
+    await hit('fixture-bird', { action: 'heart', post_id: mine.id }); tick();
+    assert.equal(await unread(), 1);
+    got = await notes();
+    assert.equal(got.items[0].kind, 'heart'); assert.equal(got.items[0].post_id, mine.id);
+    assert.equal(got.items[0].authors.length, 5);
+    assert.equal(got.items[0].new, true);
+    assert.equal(got.items.filter(x => x.new).length, 1);
+
+    // 비서도 자기 글의 반응을 읽을 수 있다(서버는 보는 사람 기준).
+    const du = await notes('fixture-du');
+    assert.deepEqual(du.items.map(x => [x.kind, x.authors]), [['reply', ['admin']], ['reply', ['mu']]]);
+  } finally {
+    Date.now = realNow;
+  }
+});
